@@ -1,0 +1,3607 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>2D电车 v1.0</title>
+<link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Noto+Sans+SC:wght@400;500;700;900&display=swap">
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;overflow:hidden;background:#0a1015;
+    font-family:"Noto Sans SC","Microsoft YaHei",system-ui,sans-serif;color:#e9f2f7;
+    -webkit-user-select:none;user-select:none}
+  #app{position:fixed;inset:0}
+  canvas#scene{position:absolute;inset:0;width:100%;height:100%;display:block}
+
+  .hud{position:absolute;inset:0;pointer-events:none;z-index:5}
+  .panel{
+    background:linear-gradient(180deg,rgba(9,16,22,.88),rgba(9,16,22,.74));
+    border:1px solid rgba(120,180,215,.22);
+    border-radius:14px;
+    box-shadow:0 10px 30px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.06);
+    backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+  }
+  .num{font-family:"Bahnschrift","DIN Alternate","Roboto Condensed",monospace;font-variant-numeric:tabular-nums;letter-spacing:.5px}
+
+  /* ---------- 顶部：站名 + 剩余距离 ---------- */
+  .topbar{position:absolute;top:14px;left:50%;transform:translateX(-50%);
+    width:min(560px,calc(100% - 28px));padding:10px 16px 12px;pointer-events:none}
+  .toprow{display:flex;align-items:flex-end;justify-content:space-between;gap:10px}
+  .sta{font-size:15px;font-weight:700;letter-spacing:2px;color:#ffe9a8;line-height:1.1}
+  .sta em{font-style:normal;font-size:10px;font-weight:500;letter-spacing:1px;
+    color:#8fb4c9;margin-left:6px;border:1px solid #37505f;border-radius:4px;padding:1px 4px}
+  .dist{display:flex;align-items:baseline;gap:3px;line-height:1}
+  .dist b{font-size:34px;font-weight:700;color:#fff}
+  .dist i{font-style:normal;font-size:12px;color:#8fb4c9}
+  .dist.neg b{color:#ff7a5c}
+  .trackbar{position:relative;height:10px;margin-top:9px;border-radius:6px;
+    background:rgba(255,255,255,.08);overflow:hidden}
+  .trackbar .fill{position:absolute;left:0;top:0;bottom:0;width:0%;
+    background:linear-gradient(90deg,#2c7f9c,#4fc7a8);border-radius:6px;
+    transition:width .08s linear}
+  .trackbar .zone{position:absolute;right:0;top:0;bottom:0;width:5%;
+    background:repeating-linear-gradient(45deg,rgba(255,210,74,.85) 0 5px,rgba(255,210,74,.35) 5px 10px);
+    border-left:1px solid rgba(255,210,74,.9)}
+  .trackbar .cursor{position:absolute;top:-3px;bottom:-3px;width:3px;background:#fff;
+    box-shadow:0 0 8px #fff;left:0%;transform:translateX(-1px)}
+  .trackbar .sigmarks{position:absolute;inset:0;pointer-events:none}
+  .trackbar .sigmark{position:absolute;top:-4px;bottom:-4px;width:2px;left:0%;
+    background:var(--c,#888);opacity:.9;border-radius:1px;
+    box-shadow:0 0 6px var(--c,#888);transform:translateX(-1px);transition:background .2s}
+  .trackbar .sigmark i{position:absolute;left:50%;top:-5px;width:7px;height:7px;border-radius:50%;
+    transform:translateX(-50%);background:var(--c,#888);box-shadow:0 0 8px var(--c,#888)}
+  .trackbar .sigmark.off{display:none}
+  .subrow{display:flex;justify-content:space-between;margin-top:7px;
+    font-size:10.5px;color:#88a6b8;letter-spacing:.6px}
+
+  /* ---------- 运行图（顶部 / 车次选择共用） ---------- */
+  .rgram{position:relative;height:25px;margin-top:7px}
+  .rgram .rl{position:absolute;left:8%;right:8%;top:5px;height:2px;border-radius:2px;
+    background:rgba(150,200,225,.30)}
+  .rgram .rf{position:absolute;left:8%;top:5px;height:2px;border-radius:2px;width:0;
+    background:linear-gradient(90deg,#3d93b1,#5ff0a8);transition:width .1s linear}
+  .rgram .rn{position:absolute;top:0;width:46px;margin-left:-23px;text-align:center;line-height:1}
+  .rgram .rn i{display:block;width:7px;height:7px;margin:1px auto 0;border-radius:50%;
+    background:#cfd6da;box-shadow:0 0 5px rgba(205,215,222,.35)}
+  .rgram .rn em{display:block;font-style:normal;font-size:9px;color:#cfe2ee;margin-top:4px;
+    white-space:nowrap;letter-spacing:0}
+  .rgram .rn.orig i{background:#e6edf1;box-shadow:0 0 6px rgba(220,232,240,.45)}
+  .rgram .rn.orig em{color:#cfe2ee}
+  .rgram .rn.pass i{visibility:hidden}
+  .rgram .rn.pass em{color:#6f8d9e}
+  .rgram .rn.done{opacity:.4}
+  /* 运行中（顶部显示栏）：通过站、已过站的站名取线路同色，顺着那条线淡下去，不抢眼 */
+  #routeBar .rgram .rn.pass em,
+  #routeBar .rgram .rn.done em{color:rgba(150,200,225,.40)}
+  #routeBar .rgram .rn.done{opacity:1}
+  #routeBar .rgram .rn.done i{background:rgba(150,200,225,.34);box-shadow:none}
+  #routeBar .rgram .rn.done.orig i{background:rgba(150,200,225,.34);box-shadow:none}
+  /* 列车当前位置：绿色圆点（原来是一条黄线） */
+  .rgram .rmk{position:absolute;left:8%;top:1.5px;width:9px;height:9px;margin-left:-4.5px;
+    border-radius:50%;border:1px solid rgba(226,255,242,.9);
+    background:radial-gradient(circle at 36% 32%,#eafff5,#5ff0a8 62%,#21b46a);
+    box-shadow:0 0 10px rgba(95,240,168,.9),0 0 3px rgba(255,255,255,.85)}
+
+  /* ---------- 车次选择 ---------- */
+  .tasks{display:flex;flex-direction:column;gap:9px;margin:16px 0 0}
+  .task{display:block;width:100%;text-align:left;cursor:pointer;font-family:inherit;
+    padding:10px 13px;border-radius:13px;border:1px solid rgba(140,190,215,.20);
+    background:linear-gradient(180deg,rgba(255,255,255,.055),rgba(255,255,255,.02));
+    color:#cfe2ee;transition:.14s}
+  .task:hover{border-color:rgba(255,210,74,.6);background:rgba(255,210,74,.09);transform:translateY(-1px)}
+  .task:active{transform:translateY(0) scale(.995)}
+  .taskh{display:flex;align-items:center;gap:8px}
+  .taskh b{font-family:"Bahnschrift","DIN Alternate",monospace;font-size:17px;font-weight:700;
+    color:#fff;letter-spacing:1.5px}
+  .taskh .ty{font-size:9.5px;letter-spacing:1.5px;font-weight:700;color:#0f1a22;
+    border-radius:4px;padding:1px 6px}
+  .taskh .ty.n{background:#5ff0a8}
+  .taskh .ty.r{background:#ffd24a}
+  .taskh .ty.l{background:#ff9a6b}
+  .taskh .tp{margin-left:auto;font-size:10px;letter-spacing:.5px;color:#8fb4c9}
+  .task .rgram{height:30px;margin-top:8px}
+  .task .rgram .rn{width:52px;margin-left:-26px}
+  .task .rgram .rn em{font-size:10.5px}
+  .task .rgram .rn i{width:8px;height:8px}
+  /* 新手教学入口：与三个车次同级，字号与配色更醒目 */
+  .task.tut{border-color:rgba(255,210,74,.62);
+    background:linear-gradient(118deg,rgba(255,210,74,.17),rgba(255,154,107,.10) 62%,rgba(255,255,255,.02));
+    box-shadow:inset 0 0 0 1px rgba(255,210,74,.16),0 10px 26px rgba(255,180,58,.16)}
+  .task.tut:hover{border-color:#ffd24a;background:rgba(255,210,74,.20);transform:translateY(-1px)}
+  .task.tut .taskh b{font-size:19px;letter-spacing:4px;color:#ffe9a8;
+    text-shadow:0 0 14px rgba(255,200,90,.55)}
+  .task.tut .taskh .ty{background:#ffd24a;color:#241703}
+  .task.tut .taskh .tp{color:#f0cf94}
+  .task.tut .tutd{margin-top:8px;font-size:11px;line-height:1.7;color:#e9cd9b;letter-spacing:.3px}
+  .task.tut .rgram{margin-top:10px;height:26px}
+  .sumrow.pass{opacity:.55}
+  .sumrow.pass .se,.sumrow.pass .st,.sumrow.pass .sp{color:#7f9dae}
+  .sta .svc{font-style:normal;font-size:9px;letter-spacing:.6px;font-weight:700;
+    border-radius:4px;padding:1px 5px;margin-right:6px;vertical-align:2px;color:#0f1a22;background:#9ad9ff}
+  .sta .svc.r{background:#ffd24a}
+  .sta .svc.l{background:#ff9a6b}
+  .sta .svc.t{background:#5ff0a8}
+  .sta em.pas{color:#ffb43a;border-color:rgba(255,180,58,.55);background:rgba(255,180,58,.10)}
+
+  /* ---------- 左下：速度表 ---------- */
+  .speedo{position:absolute;left:16px;bottom:16px;width:clamp(150px,15.5vw,208px);height:clamp(150px,15.5vw,208px)}
+  .speedo .ring{position:absolute;inset:0;border-radius:50%;
+    background:radial-gradient(circle at 50% 40%,#141f28,#080d12 70%);
+    border:1px solid rgba(120,180,215,.25);
+    box-shadow:0 10px 30px rgba(0,0,0,.5),inset 0 0 30px rgba(0,0,0,.8)}
+  .speedo svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+  .spdread{position:absolute;left:0;right:0;bottom:27%;text-align:center;line-height:1}
+  .spdread b{font-size:clamp(26px,2.7vw,38px);font-weight:700;color:#fff}
+  .spdread span{font-size:10px;color:#7f9dae;letter-spacing:2px;margin-left:3px}
+  .spdmode{position:absolute;left:0;right:0;bottom:15%;text-align:center;font-size:9.5px;
+    letter-spacing:2px;color:#6f8d9e}
+
+  /* ---------- 右上：车门灯与开关 ---------- */
+  .doorbar{position:absolute;right:16px;top:60px;display:flex;align-items:center;gap:10px;
+    padding:7px 10px 7px 9px;width:176px;pointer-events:auto}
+  .dlamp{display:flex;align-items:center;gap:7px;flex:1}
+  .dlamp i{width:15px;height:15px;border-radius:50%;flex:0 0 auto;
+    background:radial-gradient(circle at 38% 34%,#3a4750,#1b252c 70%);
+    border:1px solid rgba(140,190,215,.22);box-shadow:inset 0 1px 2px rgba(0,0,0,.7);
+    transition:.16s}
+  .dlamp em{font-style:normal;font-size:10px;letter-spacing:1.6px;color:#5d7787;white-space:nowrap}
+  .dlamp.lit i{background:radial-gradient(circle at 38% 34%,#ffe6a8,#ffb63a 60%,#e08a10);
+    border-color:#ffd98a;box-shadow:0 0 14px rgba(255,180,58,.85),0 0 4px rgba(255,200,90,.9)}
+  .dlamp.lit em{color:#ffcd6b}
+  .dstate{font-size:11px;letter-spacing:1px;color:#7f9dae;flex:0 0 auto}
+  .doorbar.open .dstate{color:#ffb43a}
+  .dbtn{flex:0 0 auto;font-family:inherit;font-size:11px;letter-spacing:1.5px;font-weight:600;
+    padding:6px 12px;border-radius:6px;cursor:pointer;transition:.12s;
+    color:#a9c1d0;background:rgba(255,255,255,.05);border:1px solid rgba(140,190,215,.22)}
+  .dbtn:hover{background:rgba(255,255,255,.1)}
+  .dbtn:active{transform:scale(.96)}
+  .dbtn.on{color:#1a1405;background:#ffb43a;border-color:#ffd98a;
+    box-shadow:0 0 12px rgba(255,180,58,.5)}
+  .dbtn.dead{opacity:.38;cursor:not-allowed}
+  .doorbar.warn{animation:dshake .34s}
+  @keyframes dshake{0%,100%{transform:translateX(0)}25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
+
+  /* ---------- 左下：信号机与限速（贴在速度表右侧，顶边对齐） ---------- */
+  .sigbar{position:absolute;left:0;top:0;display:flex;flex-direction:row;align-items:center;gap:9px;
+    padding:8px 11px 8px 9px;pointer-events:none;
+    transition:border-color .18s,box-shadow .18s}
+  .sigbar .sigtxt{display:flex;flex-direction:column;gap:3px;min-width:64px}
+  .sigbar.over{border-color:rgba(255,90,90,.75);
+    box-shadow:0 0 18px rgba(255,70,70,.35),inset 0 1px 0 rgba(255,255,255,.06)}
+  .sighead{display:flex;flex-direction:column;gap:4px;padding:6px 7px;border-radius:9px;
+    background:linear-gradient(180deg,#1a2229,#0b1116);
+    border:1px solid rgba(140,190,215,.16);box-shadow:inset 0 2px 8px rgba(0,0,0,.85)}
+  .sighead i{width:16px;height:16px;border-radius:50%;background:#141c22;
+    border:1px solid rgba(255,255,255,.06);box-shadow:inset 0 1px 3px rgba(0,0,0,.9);
+    transition:background .1s,box-shadow .1s}
+  .sighead i.g{--c:#35e08a} .sighead i.yg{--c:#cdeb34}
+  .sighead i.y{--c:#ffc21a} .sighead i.r{--c:#ff4d4d}
+  .sighead i.on{background:radial-gradient(circle at 36% 32%,#fff,var(--c) 56%,rgba(0,0,0,.5));
+    border-color:rgba(255,255,255,.5);box-shadow:0 0 13px 3px var(--c)}
+  .signame{font-size:11px;letter-spacing:2px;font-weight:700;color:#8fa8b7}
+  .siglim{display:flex;align-items:baseline;gap:3px;line-height:1}  .siglim span{font-size:9px;letter-spacing:1px;color:#6f8d9e}
+  .siglim b{font-size:21px;font-weight:700;color:#e9f4fb}
+  .siglim i{font-style:normal;font-size:8.5px;color:#6f8d9e;letter-spacing:.5px}
+  .sigbar.over .siglim b{color:#ff6b6b}
+  .sigdist{font-size:9px;letter-spacing:.8px;color:#6f8d9e;white-space:nowrap}
+
+  /* ---------- 右下：主控制器（纵向手柄） ---------- */
+  .throttle{position:absolute;right:16px;bottom:16px;padding:8px 10px 10px;width:176px;
+    pointer-events:auto}
+  .thead{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+  .thead .t{font-size:10px;letter-spacing:3px;color:#6f8d9e}
+  .bpbody{display:block}
+  .nbox{height:42px;display:flex;align-items:center;justify-content:center;gap:9px;
+    border:1px solid rgba(140,190,215,.16);border-radius:8px;background:rgba(255,255,255,.035)}
+  .nbox b{font-size:25px;line-height:1;color:#ffd24a;font-weight:700}
+  .nbox i{font-style:normal;font-size:10px;letter-spacing:2px;color:#7f9dae}
+  .vslider{position:relative;width:100%;height:clamp(132px,20vh,180px);margin-top:8px;
+    touch-action:none;cursor:ns-resize;border:1px solid rgba(140,190,215,.16);border-radius:8px;
+    background:rgba(255,255,255,.03)}
+  .vrail{position:absolute;left:70%;top:9px;bottom:9px;width:6px;margin-left:-3px;border-radius:3px;
+    background:linear-gradient(#ff8a63,#3d4c57 38%,#3d4c57 62%,#5ff0a8);opacity:.8}
+  .vtick{position:absolute;left:0;right:0;top:9px;bottom:9px}
+  .vtick span{position:absolute;left:0;right:44%;transform:translateY(-50%);text-align:right;
+    font-size:clamp(8px,1.15vh,10px);line-height:1;color:#6f8798;letter-spacing:.2px}
+  .vtick span.n{color:#c8a24a}
+  .vtick span.on{color:#fff;font-weight:700;text-shadow:0 0 8px rgba(255,255,255,.55)}
+  .vhandle{position:absolute;left:70%;width:34px;height:18px;margin-left:-17px;margin-top:-9px;
+    border-radius:5px;background:#ffd24a;transition:top .05s linear,background .1s;
+    box-shadow:0 2px 8px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.5);
+    pointer-events:none;z-index:2}
+  .vhandle:after{content:'';position:absolute;left:7px;right:7px;top:8px;height:2px;
+    background:rgba(0,0,0,.28);border-radius:1px}
+
+  /* ---------- 底部提示 ---------- */
+  .hint{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);
+    display:flex;gap:9px;font-size:10.5px;color:#8fa9b9;white-space:nowrap}
+  .hint b{color:#d8e6ef;font-weight:600}
+  kbd{display:inline-block;min-width:19px;padding:2px 5px;margin-right:3px;border-radius:4px;
+    background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.14);
+    border-bottom-width:2px;font-family:inherit;font-size:10px;color:#dbe9f2;text-align:center}
+
+  .topright{position:absolute;right:16px;top:16px;display:flex;gap:8px;pointer-events:auto}
+  .ibtn{width:34px;height:34px;border-radius:9px;display:flex;align-items:center;justify-content:center;
+    background:rgba(9,16,22,.8);border:1px solid rgba(120,180,215,.22);color:#cfe2ee;
+    font-size:14px;cursor:pointer;transition:.12s}
+  .ibtn:hover{background:rgba(30,55,72,.9);color:#fff}
+
+  /* ---------- 遮罩层 ---------- */
+  .overlay{position:absolute;inset:0;z-index:20;display:none;
+    align-items:center;justify-content:center;
+    background:radial-gradient(circle at 50% 45%,rgba(8,16,22,.72),rgba(4,8,12,.94));
+    backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
+  .overlay.show{display:flex}
+  .card{width:min(560px,calc(100% - 32px));padding:26px 30px 24px;border-radius:20px;
+    background:linear-gradient(180deg,rgba(16,27,36,.96),rgba(9,16,22,.97));
+    border:1px solid rgba(120,180,215,.24);
+    box-shadow:0 30px 80px rgba(0,0,0,.65),inset 0 1px 0 rgba(255,255,255,.07);
+    text-align:center;max-height:calc(100% - 40px);overflow:auto}
+  .kicker{font-size:10px;letter-spacing:5px;color:#6f8d9e;margin-bottom:8px}
+  h1{font-size:clamp(22px,2.4vw,30px);letter-spacing:3px;font-weight:900;
+    background:linear-gradient(180deg,#fff,#a9c6d6);-webkit-background-clip:text;background-clip:text;
+    -webkit-text-fill-color:transparent;margin-bottom:6px}
+  .sub{font-size:12px;color:#8fa9b9;letter-spacing:1px;line-height:1.7}
+  .keys{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:18px 0 4px;text-align:left}
+  .keys div{font-size:11.5px;color:#a9c1d0;background:rgba(255,255,255,.04);
+    border:1px solid rgba(255,255,255,.07);border-radius:9px;padding:8px 10px;line-height:1.5}
+  .keys b{color:#fff;font-weight:600}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;
+    margin-top:20px;padding:13px 34px;border-radius:11px;border:none;cursor:pointer;
+    font-size:14px;font-weight:700;letter-spacing:3px;font-family:inherit;
+    background:linear-gradient(180deg,#ffd977,#f0ac2b);color:#241703;
+    box-shadow:0 8px 24px rgba(240,172,43,.3),inset 0 1px 0 rgba(255,255,255,.6);
+    transition:.15s}
+  .btn:hover{transform:translateY(-1px);box-shadow:0 12px 30px rgba(240,172,43,.42)}
+  .btn:active{transform:translateY(0) scale(.98)}
+  .btn.ghost{background:rgba(255,255,255,.07);color:#cfe2ee;border:1px solid rgba(255,255,255,.15);
+    box-shadow:none;padding:13px 24px;letter-spacing:2px;font-weight:600}
+  .btnrow{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:20px}
+  .btnrow .btn{margin-top:0}
+  /* 开始页左下角署名：极小、低对比，离开角落一点 */
+  .credit{position:absolute;left:38px;bottom:30px;pointer-events:none;
+    font-size:9px;line-height:1;letter-spacing:1.5px;font-weight:400;
+    color:rgba(168,192,208,.38)}
+  @media (max-width:760px){ .credit{left:20px;bottom:18px;font-size:8px;letter-spacing:1px} }
+  @media (max-height:540px){ .credit{bottom:12px} }
+
+  /* ---------- 结算 ---------- */
+  .tier{font-size:clamp(34px,4.4vw,52px);font-weight:900;letter-spacing:8px;line-height:1.1;
+    margin:6px 0 2px;color:#5ff0a8;text-shadow:0 0 30px rgba(95,240,168,.45)}
+  .tier.warn{color:#ffd24a;text-shadow:0 0 30px rgba(255,210,74,.45)}
+  .tier.bad{color:#ff7a5c;text-shadow:0 0 30px rgba(255,122,92,.4)}
+  .errval{font-size:15px;color:#b9cfdd;letter-spacing:1px;margin-bottom:16px}
+  .errval b{font-size:24px;color:#fff;letter-spacing:0}
+  .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin:0 0 4px}
+  .stat{background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.07);
+    border-radius:11px;padding:11px 6px}
+  .stat span{display:block;font-size:10px;letter-spacing:1.5px;color:#7f9dae;margin-bottom:5px}
+  .stat b{font-size:20px;font-weight:700;color:#fff}
+  .rules{font-size:11px;color:#7f9dae;line-height:1.9;margin-top:14px;
+    border-top:1px solid rgba(255,255,255,.07);padding-top:12px}
+  .rules em{font-style:normal;color:#a9c1d0}
+  /* 六站总结表 */
+  .sumhead,.sumrow{display:grid;grid-template-columns:1fr 74px 64px 54px;align-items:center;gap:6px;
+    padding:6px 2px;border-bottom:1px solid rgba(255,255,255,.07);font-size:12px;color:#cfe2ee}
+  .sumhead{font-size:10px;letter-spacing:1px;color:#6f8d9e;border-bottom-color:rgba(255,255,255,.16)}
+  .sumhead span:not(:first-child),.sumrow span:not(:first-child){text-align:right}
+  .sumhead span:nth-child(3),.sumrow .st{text-align:center}
+  .sumlist{max-height:216px;overflow:auto;margin:2px 0 10px}
+  .sumrow .st{font-size:11px;color:#8ee0b5}
+  .sumrow .st.warn{color:#ffd76a}
+  .sumrow .st.bad{color:#ff8f7a}
+  .sumrow .sp{color:#fff;font-weight:700}
+
+  /* ---------- 新手教学：虚化 + 定位讲解框 ---------- */
+  body.tut #scene{filter:blur(4px) brightness(.60) saturate(.72);
+    transition:filter .25s ease}
+  body.tut .hud > *{filter:blur(3px) brightness(.62);opacity:.45;
+    transition:filter .25s ease,opacity .25s ease}
+  body.tut .hud > .tut-focus{filter:none;opacity:1;z-index:6;
+    outline:2px solid rgba(255,210,74,.92);outline-offset:3px;border-radius:14px;
+    box-shadow:0 0 0 6px rgba(255,210,74,.16),0 0 40px rgba(255,210,74,.45)}
+  #tutOv{position:absolute;inset:0;z-index:26;display:none;pointer-events:none}
+  #tutOv.show{display:block}
+  #tutCard{position:absolute;left:50%;transform:translateX(-50%);
+    width:min(520px,calc(100% - 26px));pointer-events:auto;
+    padding:15px 18px 13px;border-radius:16px;text-align:left;
+    background:linear-gradient(180deg,rgba(20,31,41,.97),rgba(10,17,23,.98));
+    border:1px solid rgba(255,210,74,.48);
+    box-shadow:0 22px 60px rgba(0,0,0,.62),inset 0 1px 0 rgba(255,255,255,.08)}
+  #tutCard .th{display:flex;align-items:center;gap:9px}
+  #tutCard .th .no{font-size:10px;font-weight:700;letter-spacing:1px;color:#241703;
+    background:#ffd24a;border-radius:5px;padding:2px 7px}
+  #tutCard .th .tt{font-size:14px;font-weight:700;letter-spacing:2px;color:#ffe9a8}
+  #tutCard .tb{margin-top:9px;font-size:13px;line-height:1.85;color:#dfeaf1;letter-spacing:.3px}
+  #tutCard .tf{display:flex;justify-content:flex-end;margin-top:10px}
+  #tutCard .btn.sm{padding:9px 22px;font-size:12.5px;letter-spacing:2px;margin-top:0}
+  .tuttoast{position:absolute;left:50%;bottom:56px;transform:translateX(-50%) translateY(8px);
+    z-index:24;pointer-events:none;max-width:calc(100% - 24px);
+    padding:9px 16px;border-radius:11px;font-size:12px;letter-spacing:.6px;line-height:1.6;
+    color:#fff3d2;background:linear-gradient(180deg,rgba(30,24,8,.95),rgba(14,11,4,.96));
+    border:1px solid rgba(255,210,74,.55);box-shadow:0 10px 30px rgba(0,0,0,.5);
+    opacity:0;transition:opacity .22s ease,transform .22s ease}
+  .tuttoast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  @media (max-width:760px){
+    /* 手机上把提示条挪到画面上部，别压住速度表与主控制器 */
+    .tuttoast{bottom:auto;top:24%;font-size:11.5px;padding:8px 13px}
+    #tutCard{padding:13px 14px 11px}
+    #tutCard .tb{font-size:12.5px;line-height:1.8}
+  }
+  @media (max-height:540px){
+    .tuttoast{bottom:auto;top:22%}
+  }
+  @media (max-width:760px){
+    .hint{display:none}
+    .topbar{top:8px;left:8px;right:92px;width:auto;transform:none;padding:7px 11px 9px;border-radius:11px}
+    .sta{font-size:12.5px;letter-spacing:.5px}
+    .sta em{font-size:9px;margin-left:4px;padding:0 3px}
+    .sta .svc{font-size:8px;padding:0 4px;margin-right:4px;vertical-align:1px}
+    .dist b{font-size:23px}
+    .rgram{height:23px;margin-top:6px}
+    .rgram .rn{width:40px;margin-left:-20px}
+    .rgram .rn em{font-size:8px;margin-top:3px}
+    .trackbar{height:8px;margin-top:7px}
+    .subrow{font-size:9.5px;margin-top:5px}
+    .speedo{width:104px;height:104px;left:8px;bottom:8px}
+    .spdread b{font-size:20px}
+    .spdread span{display:none}
+    .spdmode{font-size:7.5px;letter-spacing:.5px;bottom:12%}
+    .throttle{right:8px;bottom:8px;padding:6px 8px 8px;width:138px}
+    .thead .t{font-size:9px;letter-spacing:2px}
+    .vslider{height:clamp(132px,23vh,190px);margin-top:6px}
+    .nbox{height:40px;gap:6px}
+    .nbox b{font-size:21px}
+    .nbox i{font-size:9px;letter-spacing:1px}
+    .vhandle{width:26px;margin-left:-13px;height:15px;margin-top:-7.5px}
+    .vtick span{font-size:8px}
+    .doorbar{right:8px;top:46px;width:138px;padding:5px 7px;gap:6px}
+    .dlamp i{width:12px;height:12px}
+    .sigbar{gap:5px;padding:5px 7px 5px 6px}
+    .sigbar .sigtxt{min-width:52px;gap:2px}
+    .sighead{padding:4px 5px;gap:3px}
+    .sighead i{width:12px;height:12px}
+    .siglim b{font-size:17px}
+    .signame{font-size:10px;letter-spacing:1px}
+    .sigdist{font-size:8px}
+    .dlamp em{font-size:9px;letter-spacing:.5px}
+    .dbtn{font-size:10px;padding:5px 7px;letter-spacing:1px}
+    .topright{right:8px;top:8px;gap:6px}
+    .ibtn{width:30px;height:30px;font-size:12px}
+    .keys{grid-template-columns:1fr}
+    .card{padding:18px 16px 16px}
+    .stats{grid-template-columns:repeat(3,1fr);gap:6px}
+    .stat b{font-size:16px}
+  }
+  /* 矮屏（横屏手机 / 小窗口）：HUD 全部收紧，避免压到铁轨与站台 */
+  @media (max-height:540px){
+    .speedo{width:96px;height:96px}
+    .spdread b{font-size:18px}
+    .spdread span{display:none}
+    .spdmode{display:none}
+    .throttle{width:124px;padding:5px 7px 6px}
+    .thead .t{font-size:8px;letter-spacing:1.5px}
+    .vslider{height:clamp(96px,26vh,124px)}
+    .nbox{height:30px}
+    .nbox b{font-size:16px}
+    .nbox i{font-size:8px;letter-spacing:0}
+    .vhandle{width:22px;margin-left:-11px;height:12px;margin-top:-6px}
+    .vtick span{font-size:7px}
+    .doorbar{width:112px;padding:4px 6px;gap:5px;top:48px}
+    .dlamp em{display:none}
+    .dlamp i{width:11px;height:11px}
+    .dstate{font-size:9px}
+    .dbtn{font-size:9px;padding:4px 6px;letter-spacing:0}
+    .topbar{padding:6px 10px 7px}
+    .dist b{font-size:20px}
+    .sta{font-size:12px}
+    .hint{display:none}
+  }
+</style>
+</head>
+<body>
+<img id="trainSprite" src="assets/train_227.png" alt="" style="position:absolute;left:-20px;top:-20px;width:1px;height:1px;opacity:0;pointer-events:none">
+<div id="app">
+  <canvas id="scene"></canvas>
+
+  <div class="hud">
+    <div class="topbar panel">
+      <div class="toprow">
+        <div class="sta" id="staName">青葉台 <em>1番線</em></div>
+        <div class="dist" id="distBox">
+          <b class="num" id="distVal">450.0</b><i>m</i>
+        </div>
+      </div>
+      <div class="trackbar">
+        <div class="fill" id="distFill"></div>
+        <div class="zone"></div>
+        <div class="sigmarks" id="sigMarks"></div>
+      </div>
+      <div id="routeBar"></div>
+      <div class="subrow">
+        <span id="accTip">对标停车位置</span>
+        <span class="num" id="elapsed">00:00</span>
+      </div>
+    </div>
+
+    <div class="sigbar panel" id="sigBar">
+      <div class="sighead" id="sigHead">
+        <i class="g" data-a="G"></i>
+        <i class="yg" data-a="YG"></i>
+        <i class="y" data-a="Y"></i>
+        <i class="r" data-a="R"></i>
+      </div>
+      <div class="sigtxt">
+        <div class="signame" id="sigName">绿 灯</div>
+        <div class="siglim"><span id="sigLimLb">限速</span><b class="num" id="sigLim">--</b><i id="sigLimU">km/h</i></div>
+        <div class="sigdist" id="sigDist">信号 -- m</div>
+      </div>
+    </div>
+
+    <div class="speedo">
+      <div class="ring"></div>
+      <svg id="gauge" viewBox="0 0 200 200"></svg>
+      <div class="spdread"><b class="num" id="spdVal">0</b><span>km/h</span></div>
+      <div class="spdmode" id="spdMode">空挡 · 惰行</div>
+    </div>
+
+    <div class="doorbar panel" id="doorBar">
+      <div class="dlamp" id="doorLamp">
+        <i></i>
+        <em>戸閉灯</em>
+      </div>
+      <div class="dstate" id="doorState">闭</div>
+      <button class="dbtn" id="btnDoor">开 门</button>
+    </div>
+
+    <div class="throttle panel">
+      <div class="thead">
+        <span class="t">主 控 制 器</span>
+      </div>
+      <div class="bpbody">
+        <div class="nbox">
+          <b class="num" id="notchBig">N</b>
+          <i id="notchLbl">空挡</i>
+        </div>
+        <div class="vslider" id="vslider">
+          <div class="vrail"></div>
+          <div class="vtick" id="vticks">
+            <div class="vhandle" id="vhandle"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="topright">
+      <div class="ibtn" id="btnSound" title="声音">♪</div>
+      <div class="ibtn" id="btnPause" title="暂停">‖</div>
+    </div>
+
+    <div class="hint">
+      <span><kbd>W</kbd><kbd>↑</kbd>上一档</span>
+      <span><kbd>S</kbd><kbd>↓</kbd>下一档</span>
+      <span><kbd>空格</kbd>回空挡</span>
+      <span><kbd>D</kbd>开/关车门</span>
+      <span><kbd>H</kbd>鸣笛</span>
+      <span><kbd>R</kbd>重开</span>
+    </div>
+  </div>
+
+  <!-- 开始页 -->
+  <div class="overlay show" id="startOv">
+    <div class="card">
+      <div class="kicker">六 站 运 转</div>
+      <h1>2D 电 车</h1>
+      <p class="sub">桜坂 → 高瀬<br>先关门发车，把车头停到橙色停止位置目标上。</p>
+      <button class="btn" id="btnStart">开 始 驾 驶</button>
+    </div>
+    <div class="credit">pH1制作</div>
+  </div>
+
+  <!-- 车次选择 -->
+  <div class="overlay" id="taskOv">
+    <div class="card">
+      <div class="kicker">运 行 图 · 车 次 选 择</div>
+      <h1>选 择 车 次</h1>
+      <p class="sub">同一条线，三个车次停站不同。<br>运行中顶部运行图会标出跨过的站，并显示到下一站的距离。</p>
+      <div class="tasks" id="taskList"></div>
+      <div class="btnrow"><button class="btn ghost" id="btnTaskBack">返 回</button></div>
+    </div>
+  </div>
+
+  <!-- 结算页 -->
+  <div class="overlay" id="resultOv">
+    <div class="card">
+      <div class="kicker">停 車 判 定</div>
+      <div class="tier" id="tierTxt">大成功</div>
+      <div class="errval">停车误差 <b class="num" id="errTxt">+0.00</b> m</div>
+      <div class="stats">
+        <div class="stat"><span>得 分</span><b class="num" id="scoreTxt">0</b></div>
+        <div class="stat"><span>用 时</span><b class="num" id="timeTxt">0:00</b></div>
+        <div class="stat"><span>操 作 次 数</span><b class="num" id="opTxt">0</b></div>
+      </div>
+      <div class="rules" id="cmtTxt"></div>
+      <div class="btnrow">
+        <button class="btn" id="btnNext">下 一 站</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 六站总结 -->
+  <div class="overlay" id="sumOv">
+    <div class="card">
+      <div class="kicker" id="sumKick">6 站 运 转 结 果</div>
+      <div class="sumhead"><span>车 站</span><span>误 差</span><span>判 定</span><span>得 分</span></div>
+      <div class="sumlist" id="sumList"></div>
+      <div class="stats" style="grid-template-columns:1fr">
+        <div class="stat"><span>总 计</span><b class="num" id="sumTotal">0</b></div>
+      </div>
+      <div class="rules" id="sumCmt"></div>
+      <div class="btnrow"><button class="btn ghost" id="btnTaskSel">换 车 次</button><button class="btn" id="btnRestart">再 跑 一 趟</button></div>
+    </div>
+  </div>
+
+  <!-- 暂停 -->
+  <div class="overlay" id="pauseOv">
+    <div class="card" style="max-width:380px">
+      <div class="kicker">P A U S E</div>
+      <h1>暂 停</h1>
+      <p class="sub">按 <kbd>P</kbd> 或下方按钮继续</p>
+      <div class="btnrow">
+        <button class="btn ghost" id="btnPauseExit">退 出</button>
+        <button class="btn" id="btnResume">继 续 驾 驶</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 新手教学：定位讲解框 -->
+  <div id="tutOv">
+    <div id="tutCard">
+      <div class="th"><span class="no" id="tutNo">1/5</span><span class="tt" id="tutT">最上方的显示框</span></div>
+      <div class="tb" id="tutB"></div>
+      <div class="tf"><button class="btn sm" id="tutOk">确 定</button></div>
+    </div>
+  </div>
+  <div class="tuttoast" id="tutToast"></div>
+</div>
+
+<script>
+(function () {
+'use strict';
+
+/* ============ 基础工具 ============ */
+const $ = id => document.getElementById(id);
+const clamp = (v, a, b) => v < a ? a : (v > b ? b : v);
+const lerp = (a, b, t) => a + (b - a) * t;
+const rnd = i => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+function rr(c, x, y, w, h, r) {
+  r = Math.min(r, Math.abs(w) / 2, Math.abs(h) / 2);
+  c.beginPath();
+  c.moveTo(x + r, y);
+  c.arcTo(x + w, y, x + w, y + h, r);
+  c.arcTo(x + w, y + h, x, y + h, r);
+  c.arcTo(x, y + h, x, y, r);
+  c.arcTo(x, y, x + w, y, r);
+  c.closePath();
+}
+
+/* ============ 常量 ============ */
+const KMH = 3.6;
+const VISIBLE_M = 72;      // 视野宽度（米）
+const FRONT_FRAC = 0.50;   // 车头位于画面横向位置
+const TRACTION = [0, 0.16, 0.31, 0.46, 0.61, 0.76];
+const BRAKE = [0, 0.17, 0.32, 0.47, 0.62, 0.78, 0.94, 1.10];   // B1~B7，m/s²（B7≈4.0 km/h·s⁻¹，贴 227系 常用最大制动）
+const PNOTCH = [0, 0.42, 0.58, 0.74, 0.88, 1.00];   // P1~P5 牵引力分配
+const TRAC_GAIN = 1.06;                            // 牵引整体小幅增强
+const VMAX = 18.05;                                // 65 km/h
+const PH = 1.12;           // 站台高
+const CAR_LEN = 20;        // 227系 单节车体长
+const CAR_GAP = 0.55;      // 车间隙
+const TRAIN_LEN = CAR_LEN * 2 + CAR_GAP;   // 全列 40.55 m（实车 2 両 40.0 m），全场的长度基准
+const BLOCK_LEN = 150;                     // 闭塞区间长 ≈ 3.75 车长
+const SIG_DEPART = 9;                      // 出発信号機：站台端外 9 m（站内信号）
+const TIME_K = 1.40;                       // 场景移动速度倍率（同一速度下走得更快，制动距离不变）
+const PLAT_BACK = 60, PLAT_AHEAD = 20;     // 站台：停车标后 60 m + 前 20 m = 80 m（≈2 车长）
+const BODY_TOP = 3.54, BODY_BOT = 0.95, FLOOR_LINE = 1.14;  // 车顶/车体下缘/地板（按参考侧视图）
+const PANTO_TOP = 4.98;    // 接触网高度（与贴图集电弓顶面吻合）
+
+/* 路线：桜坂 出发，依次到 6 站，每站一次对标判定，第 6 站后总结。
+   駅名標 用 JR 西日本 白地 + 蓝带样式（上一站 / 下一站）。 */
+const ROUTE = [
+  { name: '桜 坂', kana: 'さくらざか', roma: 'Sakurazaka' },
+  { name: '青葉台', kana: 'あおばだい', roma: 'Aobadai' },
+  { name: '白 鷺', kana: 'しらさぎ',  roma: 'Shirasagi' },
+  { name: '緑ヶ丘', kana: 'みどりがおか', roma: 'Midorigaoka' },
+  { name: '港 南', kana: 'こうなん',  roma: 'Konan' },
+  { name: '朝 霧', kana: 'あさぎり',  roma: 'Asagiri' },
+  { name: '高 瀬', kana: 'たかせ',    roma: 'Takase' }
+];
+const LEGS = ROUTE.length - 1;      // 6 个区间
+
+/* ============ 车次（任务） ============ */
+const sname = i => ROUTE[i].name.replace(/\s/g, '');
+const SERVICES = [
+  { id: '1001M', kind: '普通', kindCls: 'n', stops: [1, 2, 3, 4, 5, 6], note: '各站停车' },
+  { id: '1002M', kind: '快速', kindCls: 'r', stops: [1, 4, 6], note: '青葉台・港南・高瀬 停车' },
+  { id: '1003M', kind: '特急', kindCls: 'l', stops: [6], note: '只停 始发 桜坂・终点 高瀬' }
+];
+const isStopLeg = i => state.svc.stops.indexOf(i) >= 0;
+
+/* ============ 画布 ============ */
+const cv = $('scene');
+const ctx = cv.getContext('2d');
+let W = 0, H = 0, DPR = 1;
+
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = cv.clientWidth || window.innerWidth;
+  H = cv.clientHeight || window.innerHeight;
+  cv.width = Math.round(W * DPR);
+  cv.height = Math.round(H * DPR);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  // 信号面板：宽屏贴速度表右侧同高；窄屏放到速度表上方，避开主控制器
+  layoutSig();
+  fitThrottle();
+  adaptTicks();
+  // 车门条：统一贴在顶部站名/进度条下方，不与进度条重合
+  placeDoorBar();
+}
+
+function placeDoorBar() {
+  const db = $('doorBar'), tb = document.querySelector('.topbar');
+  if (db && tb) {
+    db.style.top = Math.round(tb.getBoundingClientRect().bottom + 10) + 'px';
+    db.style.bottom = 'auto';
+  }
+}
+
+/* 宽屏：主控制器高度吃满「面板顶边不超过站台底边」的可用空间，保证不遮铁轨又不会太小 */
+function fitThrottle() {
+  const narrow = window.innerWidth <= 760;
+  const sl = $('vslider'), thr = document.querySelector('.throttle');
+  if (!sl || !thr) return;
+  if (narrow) { sl.style.height = ''; return; }
+  const short = window.innerHeight < 520;
+  const ppm = Math.min(window.innerWidth / 72, window.innerHeight / 12.4);
+  const platformBottom = window.innerHeight * (short ? 0.50 : 0.60) + 0.55 * ppm;
+  const other = thr.offsetHeight - sl.offsetHeight;         // 除滑槽外的固定高度
+  const maxPanel = window.innerHeight - 16 - (platformBottom + 10);
+  const h = clamp(maxPanel - other, 92, 300);
+  sl.style.height = Math.round(h) + 'px';
+}
+
+function adaptTicks() {
+  const sl = $('vslider'), ticks = $('vticks');
+  if (!sl || !ticks) return;
+  const per = (sl.clientHeight - 18) / 12;      // 每档像素间距
+  // 13 个档位全部显示，靠字号自适应保证不重叠
+  const fs = clamp(per * 0.76, 6.5, 11);
+  Array.prototype.forEach.call(ticks.querySelectorAll('span'), s => {
+    s.style.display = '';
+    s.style.fontSize = fs.toFixed(1) + 'px';
+  });
+}
+
+function layoutSig() {
+  const sp = document.querySelector('.speedo'), sb = $('sigBar');
+  if (!sp || !sb) return;
+  const r = sp.getBoundingClientRect();
+  const wide = window.innerWidth > 760;
+  if (wide) {
+    sb.style.left = Math.round(r.right + 14) + 'px';
+    sb.style.top = Math.round(r.top) + 'px';
+  } else {
+    sb.style.left = '8px';
+    sb.style.top = Math.max(8, Math.round(r.top - sb.offsetHeight - 8)) + 'px';
+  }
+}
+
+/* ============ 状态 ============ */
+const S_TOP0 = 520;
+const state = {
+  s: 0, v: 0, a: 0, aTar: 0,
+  power: 0, brake: 0,
+  S_TOP: S_TOP0, startDist: S_TOP0, startSpeed: 60,
+  station: '青葉台', fromStation: '桜 坂',
+  stationIdx: 1,           // 本区间到达站在 ROUTE 里的下标（= 第几站）
+  svc: SERVICES[0],        // 当前车次
+  pass: false,             // 本区间到达站是否通过（不停车、不判定）
+  results: [],             // 每站判定结果
+  lastOverrun: false,      // 上一段是否以越标结束（下一站要摆回停车标）
+  t: 0, ops: 0, stopTimer: 0,
+  running: false, paused: false, finished: false,
+  doorsOpen: false, doorUsed: false, departed: false, dragging: false, doorLock: 0,
+  wheel: 0, prevNotch: 0
+};
+
+/* ============ 全线：连续的一整条线（不逐站重载场景） ============ */
+/* state.s 是「绝对里程」；STN[i] 是第 i 站停车标的绝对里程（STN[0]=起点桜坂）。
+   换站只推 S_TOP / LEG0，场景、信号机、档位、速度全部连续保留。 */
+let STN = [0];
+let LEG0 = 0;                 // 当前区间起点（上一站停车标）的绝对里程
+let scens = [];               // 每区间的景物（绝对坐标，一次生成）
+const legDistCache = [];
+
+/* ============ 信号：移动闭塞 ============ */
+/* 两架信号机之间＝一个闭塞区间（BLOCK_LEN 150 m ≈ 3.75 车长）。
+   前方有一列"假想前车"（不画出来），灯位只看它落在第几个闭塞区间：
+   前车就在本区间 → 红｜再前一格 → 黄｜再前一格 → 黄绿｜三格以外 → 绿。
+   前车往前走，灯位就一级一级放开：红 → 黄 → 黄绿 → 绿。
+   目前只做表示（灯位 + 限速），不做保安装置/紧急制动。 */
+const SIG_NAME = { R: '红 灯', Y: '黄 灯', YG: '黄绿灯', G: '绿 灯' };
+const SIG_COLOR = { R: '#ff4d4d', Y: '#ffc21a', YG: '#cdeb34', G: '#35e08a' };
+const SIG_LIMIT = { R: 0, Y: 40, YG: 55, G: 0 };   // G 用线路最高限速
+const LINE_KMH = Math.round(VMAX * 3.6);           // 最高限速 65 km/h
+
+/* 一架「当前」信号机 + 全线信号机链（通过一架自动切到下一架） */
+let sig = { pos: 0, aspect: 'G', passed: true, dist: 0, kind: '出発' };
+let sigsAll = [];     // 全线信号机（绝对里程升序）
+let legSigs = [];     // 本区间内的信号机（进度条用）
+let sigIdx = 0;       // 当前信号机在 sigsAll 里的下标
+let blkBounds = [];   // 闭塞分区边界，末端再延长几格，供前车"开出去"后逐级放开
+let ghost = { s: 0, v: 0, out: false };   // 假想前车（只用于决定灯位）
+
+function makeSig(pos, kind) {
+  return { pos: pos, aspect: 'G', passed: false, kind: kind || '閉塞' };
+}
+
+function blockIndexOf(x) {
+  let lo = 0, hi = blkBounds.length - 1, r = -1;
+  while (lo <= hi) {
+    const m = (lo + hi) >> 1;
+    if (blkBounds[m] <= x) { r = m; lo = m + 1; } else hi = m - 1;
+  }
+  return r;
+}
+
+/* 按"前车在第几个闭塞区间"刷新每一架 */
+const SIG_RANK = { R: 0, Y: 1, YG: 2, G: 3 };
+const SIG_BYRANK = ['R', 'Y', 'YG', 'G'];
+function refreshAspects() {
+  const gb = ghost.out ? 999 : blockIndexOf(ghost.s);
+  for (let i = 0; i < sigsAll.length; i++) {
+    const g = sigsAll[i];
+    if (g.passed) continue;
+    const L = gb - i;
+    g.aspect = L < 0 ? 'G' : (L === 0 ? 'R' : (L === 1 ? 'Y' : (L === 2 ? 'YG' : 'G')));
+  }
+  /* 移动闭塞的单调性：后方的灯一定不比前方的宽松（限速只能逐级降），
+     所以不会出现「前面黄、后面绿」的跳变；前车往前走时，后方的灯按档依次上升 */
+  let last = null;
+  for (let i = 0; i < sigsAll.length; i++) {
+    const g = sigsAll[i];
+    if (g.passed) continue;
+    if (last && SIG_RANK[g.aspect] > SIG_RANK[last]) g.aspect = last;
+    last = g.aspect;
+  }
+}
+
+/* 全程只建一次：把六站的里程表、整条信号机链、六段景物一次排好 */
+function buildWorld() {
+  _seaR = null;                 // 重建后跨海范围要重算（scens 换了）
+  STN = [0];
+  for (let i = 1; i <= LEGS; i++) STN.push(STN[i - 1] + legDist(i));
+
+  /* 信号机（绝对里程）：每区间 = 站内出発 → 每 150 m 一架閉塞 → 場内（站前 30 m）
+     → 下一站站内出発；整条线串成一条链，闭塞区间自然连成全线 */
+  sigsAll = [];
+  for (let i = 1; i <= LEGS; i++) {
+    const a = STN[i - 1], dist = STN[i] - a;
+    const rel = [SIG_DEPART], kinds = ['出発'];
+    let p = SIG_DEPART + BLOCK_LEN;
+    while (p < dist - 60) { rel.push(p); kinds.push('閉塞'); p += BLOCK_LEN; }
+    const home = dist - 30;                              // 場内信号機：进站前 30 m
+    if (home - rel[rel.length - 1] > 55) { rel.push(home); kinds.push('場内'); }
+    else if (dist - 100 < rel[rel.length - 1]) kinds[kinds.length - 1] = '場内';
+
+    /* 末尾那架离到达站站内信号机太近就不要了：间距基准 a = 出站后第一架与第二架的间距，
+       末尾架与站内架的间距小于 a 就把末尾架去掉，只留站内那架 */
+    const aSp = rel.length >= 3 ? rel[2] - rel[1]
+      : (rel.length >= 2 ? rel[1] - rel[0] : BLOCK_LEN);
+    while (rel.length > 1 && (dist + SIG_DEPART) - rel[rel.length - 1] < aSp) {
+      rel.pop(); kinds.pop();
+    }
+    for (let k = 0; k < rel.length; k++) sigsAll.push(makeSig(a + rel[k], kinds[k]));
+  }
+  sigsAll.push(makeSig(STN[LEGS] + SIG_DEPART, '出発'));    // 终点站的下一架（不上进度条）
+
+  blkBounds = sigsAll.map(function (g) { return g.pos; });
+  const tail = blkBounds[blkBounds.length - 1];
+  for (let k = 1; k <= 8; k++) blkBounds.push(tail + BLOCK_LEN * k);
+
+  scens = [];
+  for (let i = 1; i <= LEGS; i++) scens.push(buildScenery(i));
+  scen = scens[0];
+}
+
+/* 假想前车：每个区间重生一次（落在前方 0–3 个闭塞区间），只用来定灯位 */
+function spawnGhost(legIdx, through, firstLeg) {
+  ghost = { s: 0, v: (45 + Math.random() * 10) / 3.6, out: false };
+  if (firstLeg) { ghost.out = true; return; }             // 首趟直接放行（全线绿灯）
+  const a = STN[legIdx - 1], b = STN[legIdx];
+  const inLeg = [];
+  for (let i = 0; i < sigsAll.length; i++) {
+    const g = sigsAll[i];
+    if (g.pos >= a - 0.5 && g.pos <= b + 0.5) inLeg.push(g);
+  }
+  const k = through ? 1 + Math.floor(Math.random() * 3)
+    : (Math.random() < 0.18 ? 0 : 1 + Math.floor(Math.random() * 3));
+  const base = inLeg.length ? inLeg[Math.min(k, inLeg.length - 1)].pos : b - 60;
+  ghost.s = base + (k === 0 ? 95 + Math.random() * 45 : 22 + Math.random() * 80);
+}
+
+/* 进入第 stIdx 站区间（到着判定 / 通过站 / 下一站共用）：不动 s、v、档位、场景 */
+function enterLeg(stIdx) {
+  stIdx = Math.max(1, Math.min(ROUTE.length - 1, stIdx));
+  state.stationIdx = stIdx;
+  state.station = ROUTE[stIdx].name;
+  state.fromStation = ROUTE[stIdx - 1].name;
+  state.pass = !isStopLeg(stIdx);          // 通过站：不停车、不判定
+  LEG0 = STN[stIdx - 1];
+  state.S_TOP = STN[stIdx];
+  state.startDist = state.S_TOP - LEG0;
+
+  spawnGhost(stIdx, state.pass, runsDone === 0 && stIdx === 1);
+
+  sigIdx = 0;
+  while (sigIdx < sigsAll.length
+    && (sigsAll[sigIdx].passed || sigsAll[sigIdx].pos < state.s - 0.5)) sigIdx++;
+  sig = sigsAll[Math.min(sigIdx, sigsAll.length - 1)];
+  sig.dist = sig.pos - state.s;
+  buildSigMarks();
+  refreshAspects();
+  $('staName').innerHTML = staHTML(stIdx);
+  buildRouteBar();
+}
+
+let runsDone = 0;
+
+/* 进度条上的信号机标记：只标本区间（LEG0 → S_TOP）的那几架，每架一个 */
+let sigMarkEls = [];
+function buildSigMarks() {
+  const box = $('sigMarks');
+  if (!box) return;
+  box.innerHTML = '';
+  sigMarkEls = [];
+  legSigs = [];
+  for (let i = 0; i < sigsAll.length; i++) {
+    const g = sigsAll[i];
+    if (g.pos < LEG0 - 0.5 || g.pos > state.S_TOP + 0.5) continue;
+    if (g.pos > state.S_TOP) continue;              // 停车标以外的那架（下一站站内）不上进度条
+    legSigs.push(g);
+    const d = document.createElement('div');
+    d.className = 'sigmark';
+    d.innerHTML = '<i></i>';
+    box.appendChild(d);
+    sigMarkEls.push(d);
+  }
+}
+
+function sigLimit() {
+  if (!sig || sig.passed) return LINE_KMH;
+  return sig.aspect === 'G' ? LINE_KMH : SIG_LIMIT[sig.aspect];
+}
+
+function updateSignal(dt) {
+  // 假想前车匀速前进：到站即视为开出本区间；玩家追得太近也视为拉开
+  if (!ghost.out) {
+    ghost.s += ghost.v * dt;
+    if (ghost.s > state.S_TOP - 4) ghost.out = true;
+    else if (ghost.s < state.s + 26) ghost.out = true;
+  }
+  refreshAspects();
+  // 通过当前信号机 → 立刻把显示切到下一架
+  if (sig && !sig.passed && state.s > sig.pos + 1.5) {
+    sig.passed = true;
+    if (sigIdx + 1 < sigsAll.length) { sigIdx++; sig = sigsAll[sigIdx]; }
+  }
+  if (sig) sig.dist = sig.pos - state.s;
+}
+
+/* ============ 声音 ============ */
+/* 227系实录音源（桌面 227声音包\音频 的原版 wav）。
+   音量分层照 227声音包\音频 里的 BVE 表：加速/惰行查 PowerVol，制动查 BrakeVol；
+   表里的频率列（PowerFreq/BrakeFreq）基本是空的或恒定值，照抄会让音调不随速度上升，
+   所以音调仍按「随速度连续上行」的曲线（速度/REF，REF 取新包的 10/30/45/80）。
+   惰行时音量 ×0.3；走行音 run_long 循环，音量 ∝ 速度/80。 */
+const SND = 'assets/snd/';
+const SND_URL = {
+  motor0: SND + 'motor0.wav',
+  motor1: SND + 'motor1.wav',
+  motor2: SND + 'motor2.wav',
+  motor3: SND + 'motor3.wav',
+  dooropnL: SND + 'dooropnL.wav',
+  doorclsL: SND + 'doorclsL.wav',
+  run_long: SND + 'run_long.wav',
+  Klaxon1: SND + 'Klaxon1.wav'
+};
+/* PowerVol.csv / BrakeVol.csv 原样转写：每层一条 [速度 km/h, 音量] 折线，中间线性插值 */
+const SND_TAB = {
+  PowerVol: [
+    [[0, 0], [2, 1], [50, 1], [50.0001, .5], [53, 0]],
+    [[0.01, 0], [15, 1], [40, 0]],
+    [[0, 0], [15, 0], [30, 1], [40, 1], [50, 0]],
+    [[0.01, 0], [30, 0], [40, 0], [50, 1], [100, .25]]
+  ],
+  BrakeVol: [
+    [[0, 0], [2, 0], [30, .7], [40, 1], [50, .5], [60, 0]],
+    [[0.01, 0], [15, 1], [40, 0]],
+    [[0, 0], [15, 0], [30, 1], [40, 1], [50, 0]],
+    [[0.01, 0], [30, 0], [40, 0], [50, 1], [100, .25]]
+  ]
+};
+const SND_REF = [10, 30, 45, 80];   // 各层原速播放对应的速度（新包给的 REF）
+const SND_LVL = [0.5, 1, 1, 1];     // 各层音量系数：起步就响的 motor0 压低，别那么冲
+const SND_RMAX = [2.2, 3.0, 3.0, 3.0];   // 各层音调上限：motor0 封顶低一些，去掉过尖的高频
+const DOOR_CLOSE_T = 3.3;          // 关门铃+闭扉声长度，播完才允许发车
+
+/* 折线查表：pts = [[x, y], …]，两端外沿用端值 */
+function tab(x, pts) {
+  if (!pts || !pts.length) return 0;
+  if (x <= pts[0][0]) return pts[0][1];
+  for (let i = 1; i < pts.length; i++) {
+    if (x <= pts[i][0]) {
+      const a = pts[i - 1], b = pts[i], sp = (b[0] - a[0]) || 1e-9;
+      return a[1] + (b[1] - a[1]) * (x - a[0]) / sp;
+    }
+  }
+  return pts[pts.length - 1][1];
+}
+
+const audio = {
+  ac: null, on: true, ready: false, loaded: false, err: '', bufs: {},
+  mG: [], mS: [], runG: null, runS: null, master: null,
+  init() {
+    if (this.ready) return;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    try {
+      const ac = new AC();
+      this.ac = ac;
+      this.master = ac.createGain();
+      this.master.gain.value = 0.95;
+      this.master.connect(ac.destination);
+      this.ready = true;
+      this.load();
+    } catch (e) { this.err = e.message; }
+  },
+  resume() {
+    if (this.ac && this.ac.state === 'suspended') { try { this.ac.resume(); } catch (e) { } }
+  },
+
+  /* ---- 载入全部音源并解码（对应 train_sound.py 的 _load） ---- */
+  load() {
+    const names = ['motor0', 'motor1', 'motor2', 'motor3', 'run_long', 'dooropnL', 'doorclsL', 'Klaxon1'];
+    let left = names.length;
+    names.forEach(n => {
+      fetch(SND_URL[n]).then(r => {
+        if (!r.ok) throw new Error('http ' + r.status);
+        return r.arrayBuffer();
+      }).then(ab => this.ac.decodeAudioData(ab))
+        .then(b => { this.bufs[n] = b; })
+        .catch(e => { if (!this.err) this.err = n + ' ' + e.message; })
+        .then(() => { left--; if (left === 0) this.build(); });
+    });
+  },
+
+  /* ---- 建图：4 层电机与走行音常驻循环，音量/音调每帧由速度驱动 ---- */
+  build() {
+    if (this.loaded) return;
+    const ac = this.ac;
+    for (let i = 0; i < 4; i++) {
+      const b = this.bufs['motor' + i];
+      if (!b) continue;
+      const g = ac.createGain(); g.gain.value = 0; g.connect(this.master);
+      const s = ac.createBufferSource(); s.buffer = b; s.loop = true;
+      s.connect(g); s.start();
+      this.mG[i] = g; this.mS[i] = s;
+    }
+    if (this.bufs.run_long) {
+      const g = ac.createGain(); g.gain.value = 0; g.connect(this.master);
+      const s = ac.createBufferSource(); s.buffer = this.bufs.run_long; s.loop = true;
+      s.connect(g); s.start();
+      this.runG = g; this.runS = s;
+    }
+    this.loaded = true;
+  },
+
+  /* ---- 单次音（开关门 / 鸣笛） ---- */
+  fire(name, vol) {
+    if (!this.on || !this.ready) return false;
+    const b = this.bufs[name];
+    if (!b) return false;
+    try {
+      const ac = this.ac;
+      const s = ac.createBufferSource(); s.buffer = b;
+      const g = ac.createGain(); g.gain.value = vol == null ? 0.9 : vol;
+      s.connect(g); g.connect(this.master); s.start();
+      s.onended = () => { try { s.disconnect(); g.disconnect(); } catch (e) { } };
+      return true;
+    } catch (e) { return false; }
+  },
+
+  /* ---- 电机/走行混音：音量查表分层，音调随速度连续上行 ---- */
+  update(v, power, brake) {
+    if (!this.ready) return;
+    if (!this.loaded) return;
+    const ac = this.ac, t = ac.currentTime;
+    const kmh = Math.max(0, v * 3.6);
+    const braking = brake > 0;
+    const coast = !braking && power <= 0;
+    const on = this.on ? 1 : 0;
+    const vt = braking ? SND_TAB.BrakeVol : SND_TAB.PowerVol;
+    for (let i = 0; i < 4; i++) {
+      const g = this.mG[i], s = this.mS[i];
+      if (!g || !s) continue;
+      let vol = tab(kmh, vt[i]) * SND_LVL[i];
+      if (kmh <= 0.3) vol = 0;
+      else if (coast) vol *= 0.3;
+      try { g.gain.setTargetAtTime(vol * 0.38 * on, t, 0.09); } catch (e) { }
+      const rate = Math.min(SND_RMAX[i], Math.max(0.3, kmh / SND_REF[i] + 0.22));
+      try { s.playbackRate.setTargetAtTime(rate, t, 0.06); } catch (e) { }
+    }
+    if (this.runG) {
+      try { this.runG.gain.setTargetAtTime(Math.min(1, kmh / 80) * 0.5 * on, t, 0.09); } catch (e) { }
+      try { this.runS.playbackRate.setTargetAtTime(0.75 + Math.min(1, kmh / 80) * 0.55, t, 0.09); } catch (e) { }
+    }
+  },
+
+  door(closing) {
+    this.init(); this.resume();
+    return this.fire(closing ? 'doorclsL' : 'dooropnL', closing ? 0.9 : 0.5);
+  },
+
+  horn() {
+    this.init(); this.resume();
+    return this.fire('Klaxon1', 0.85);
+  },
+
+  /* 结算提示音（无实录音源，内置双音） */
+  chime(good) {
+    this.init();
+    if (!this.ready || !this.on) return;
+    try {
+      const ac = this.ac, t0 = ac.currentTime;
+      const notes = good ? [880, 1320, 1760] : [660, 520];
+      notes.forEach((f, i) => {
+        const o = ac.createOscillator(), g = ac.createGain();
+        o.type = 'sine'; o.frequency.value = f;
+        const tt = t0 + i * 0.13;
+        g.gain.setValueAtTime(0, tt);
+        g.gain.linearRampToValueAtTime(0.10, tt + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0008, tt + 0.7);
+        o.connect(g); g.connect(ac.destination);
+        o.start(tt); o.stop(tt + 0.75);
+      });
+    } catch (e) { }
+  },
+
+  silence() {
+    if (!this.ready) return;
+    const t = this.ac.currentTime;
+    const zero = g => { if (g) { try { g.gain.setTargetAtTime(0, t, 0.08); } catch (e) { } } };
+    this.mG.forEach(zero); zero(this.runG);
+  }
+};
+
+/* ============ 速度表 ============ */
+function buildGauge() {
+  const svg = $('gauge');
+  const CX = 100, CY = 100, R = 84;
+  const A0 = Math.PI * 0.75, A1 = Math.PI * 2.25; // 135° → 405°
+  const MAXV = 80;
+  let out = '';
+  out += `<path d="M ${CX + Math.cos(A0) * R} ${CY + Math.sin(A0) * R} A ${R} ${R} 0 1 1 ${CX + Math.cos(A1) * R} ${CY + Math.sin(A1) * R}" fill="none" stroke="rgba(120,170,200,.18)" stroke-width="7"/>`;
+  out += `<path d="M ${CX + Math.cos(A0) * R} ${CY + Math.sin(A0) * R} A ${R} ${R} 0 1 1 ${CX + Math.cos(A1) * R} ${CY + Math.sin(A1) * R}" fill="none" stroke="rgba(255,210,74,.10)" stroke-width="2" stroke-dasharray="2 6"/>`;
+  for (let v = 0; v <= MAXV; v += 5) {
+    const ang = A0 + (A1 - A0) * (v / MAXV);
+    const major = v % 20 === 0;
+    const r1 = R - 4, r2 = R - (major ? 15 : 10);
+    out += `<line x1="${CX + Math.cos(ang) * r1}" y1="${CY + Math.sin(ang) * r1}" x2="${CX + Math.cos(ang) * r2}" y2="${CY + Math.sin(ang) * r2}" stroke="${major ? '#dbe9f2' : 'rgba(160,195,215,.5)'}" stroke-width="${major ? 2 : 1}" stroke-linecap="round"/>`;
+    if (major) {
+      const rt = R - 26;
+      out += `<text x="${CX + Math.cos(ang) * rt}" y="${CY + Math.sin(ang) * rt + 4}" fill="#9db9c9" font-size="11" text-anchor="middle" font-family="Bahnschrift,monospace">${v}</text>`;
+    }
+  }
+  out += `<g id="needle"><line x1="${CX}" y1="${CY}" x2="${CX}" y2="${CY - R + 8}" stroke="#ff6b57" stroke-width="3" stroke-linecap="round"/><circle cx="${CX}" cy="${CY}" r="5.5" fill="#ff6b57"/></g>`;
+  out += `<circle cx="${CX}" cy="${CY}" r="2.2" fill="#0a1015"/>`;
+  svg.innerHTML = out;
+  svg._needle = $('needle');
+  svg._A0 = A0; svg._A1 = A1; svg._CX = CX; svg._CY = CY;
+}
+
+/* ============ 主控制器 UI ============ */
+/* 档位序号：0=B7 … 6=B1, 7=N, 8=P1 … 12=P5 */
+function notchIndex() {
+  if (state.brake > 0) return 7 - state.brake;
+  if (state.power > 0) return 7 + state.power;
+  return 7;
+}
+function setK(k) {
+  k = clamp(Math.round(k), 0, 12);
+  if (k < 7) setBrake(7 - k);
+  else if (k > 7) setPower(k - 7);
+  else setNeutral();
+}
+
+function buildThrottle() {
+  const ticks = $('vticks');
+  const h = $('vhandle');
+  for (let k = 0; k <= 12; k++) {
+    const s = document.createElement('span');
+    s.dataset.k = k;
+    s.style.top = (k / 12 * 100) + '%';
+    s.textContent = k < 7 ? 'B' + (7 - k) : (k === 7 ? 'N' : 'P' + (k - 7));
+    if (k === 7) s.className = 'n';
+    ticks.insertBefore(s, h);
+  }
+  const el = $('vslider');
+  let drag = false, from = 7;
+  const pos = e => {
+    const r = $('vticks').getBoundingClientRect();
+    return clamp((e.clientY - r.top) / Math.max(1, r.height), 0, 1);
+  };
+  el.addEventListener('pointerdown', e => {
+    if (!state.running || state.finished || state.paused) return;
+    e.preventDefault();
+    drag = true; from = notchIndex();
+    state.dragging = true;
+    try { el.setPointerCapture(e.pointerId); } catch (_) { }
+    setK(pos(e) * 12);
+  });
+  el.addEventListener('pointermove', e => {
+    if (!drag) return;
+    e.preventDefault();
+    setK(pos(e) * 12);
+  });
+  const end = e => {
+    if (!drag) return;
+    drag = false; state.dragging = false;
+    try { el.releasePointerCapture(e.pointerId); } catch (_) { }
+    if (notchIndex() !== from) state.ops++;
+  };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+}
+
+function setPower(n) {
+  if (!state.running || state.finished || state.paused) return;
+  if (n > 0 && (state.doorsOpen || state.doorLock > 0)) { flickDoorWarn(); return; }
+  if (n === state.power && state.brake === 0) return;
+  state.brake = 0; state.power = n;
+  if (!state.dragging) state.ops++;
+}
+function setBrake(n) {
+  if (!state.running || state.finished || state.paused) return;
+  if (n === state.brake && state.power === 0) return;
+  state.power = 0; state.brake = n;
+  if (!state.dragging) state.ops++;
+}
+function setNeutral() {
+  if (!state.running || state.finished || state.paused) return;
+  if (state.power === 0 && state.brake === 0) return;
+  state.power = 0; state.brake = 0;
+  if (!state.dragging) state.ops++;
+}
+
+/* ---- 手柄单档步进：上 = 制动侧，下 = 加速侧 ---- */
+function notchUp() {
+  if (state.brake > 0) { if (state.brake < 7) setBrake(state.brake + 1); return; }
+  if (state.power > 1) { setPower(state.power - 1); return; }
+  if (state.power === 1) { setNeutral(); return; }
+  setBrake(1);                        // 空挡再向上一档 = B1
+}
+function notchDown() {
+  if (state.power > 0) { if (state.power < 5) setPower(state.power + 1); return; }
+  if (state.brake > 1) { setBrake(state.brake - 1); return; }
+  if (state.brake === 1) { setNeutral(); return; }
+  setPower(1);                        // 空挡再向下一档 = P1
+}
+
+/* ---- 车门 ---- */
+function doorReady(open) {
+  const base = state.running && !state.finished && !state.paused && state.v <= 0.02;
+  if (!base) return false;
+  if (open === false) return true;                       // 关门：停稳即可
+  if (state.pass) return false;                          // 通过站：不停车、不开门
+  return Math.abs(state.S_TOP - state.s) <= 18;          // 开门：须在站台范围内（信号机前不算）
+}
+function toggleDoors() {
+  if (!state.running || state.finished || state.paused) return;
+  if (!doorReady(!state.doorsOpen)) { flickDoorWarn(); return; }
+  state.doorsOpen = !state.doorsOpen;
+  if (state.doorsOpen) {
+    state.power = 0;                // 开门联锁：加速无效
+    state.doorLock = 0;
+    if (state.departed) state.doorUsed = true;   // 发车后开门＝到站作业
+  } else {
+    state.doorLock = DOOR_CLOSE_T;  // 关门声播完才允许发车
+  }
+  audio.door(!state.doorsOpen);     // 关门 / 开门 音
+  state.ops++;
+}
+function flickDoorWarn() {
+  const b = $('doorBar');
+  b.classList.remove('warn');
+  void b.offsetWidth;
+  b.classList.add('warn');
+}
+
+/* ============ 物理 ============ */
+function update(dt) {
+  let v = state.v;
+  if (state.doorLock > 0) state.doorLock = Math.max(0, state.doorLock - dt);
+
+  /* 牵引模型（按 train_sound.py 的索引，单位 km/h/s），P1–P5 线性分配：
+     v≤45 → 2.5 ｜ 45<v≤75 → 2.5×45/v ｜ v>75 → 2.5×45×75/v² ｜ v≥110 → 0 */
+  const kmh = v * 3.6;
+  let aKmh = 0;
+  if (kmh < 110) {
+    if (kmh <= 45) aKmh = 2.5;
+    else if (kmh <= 75) aKmh = 2.5 * 45 / kmh;
+    else aKmh = 2.5 * 45 * 75 / (kmh * kmh);
+  }
+  let trac = state.power > 0 ? (aKmh / 3.6) * PNOTCH[state.power] * TRAC_GAIN : 0;
+  const brk = BRAKE[state.brake];
+  const res = 0.0065 * v + 0.00045 * v * v + 0.02;
+
+  let a;
+  if (v <= 0.001 && state.power === 0) {
+    v = 0; a = 0;
+    state.v = 0;
+  } else {
+    a = trac - brk;
+    if (v > 0.001) a -= res;
+    if (v <= 0.001 && a < 0) a = 0;
+  }
+  state.aTar = a;
+  const dtK = dt * TIME_K;   // 场景移动速度倍率：同一速度下走得更快，但制动距离（米）不变
+  state.a += (state.aTar - state.a) * (1 - Math.exp(-dtK / 0.30));
+
+  state.v = Math.max(0, state.v + state.a * dtK);
+  if (state.v === 0 && state.power === 0) state.a = 0;
+  state.s += state.v * dtK;
+  state.wheel += (state.v / 0.43) * dtK;
+
+  // 计时从发车开始
+  if (!state.departed && state.v > 0.05) state.departed = true;
+  if (state.departed) state.t += dt;
+
+  // 通过站：不停车越过停车点，直接接续下一区间（速度、计时、操作数连续）
+  if (state.pass && state.s >= state.S_TOP) { passThrough(); return; }
+
+  // 到站判定：必须停稳且已开车门，才结算
+  if (state.v < 0.02) {
+    if (state.doorUsed) {
+      state.stopTimer += dt;
+      if (state.stopTimer > 1.6) { finish(); }
+    }
+  } else {
+    state.stopTimer = 0;
+  }
+
+  // 越标严重（冲出站台端）
+  if (state.s > state.S_TOP + 40) { finish(true); }
+
+  updateSignal(dtK);
+
+  audio.update(state.v, state.power, state.brake);
+}
+
+/* ============ 场景绘制 ============ */
+let camX = 0, ppm = 20, railY = 500;
+const SX = m => (m - camX) * ppm;
+const SY = h => railY - h * ppm;
+
+function drawSky() {
+  const g = ctx.createLinearGradient(0, 0, 0, railY + 40);
+  g.addColorStop(0, '#6ba7cf');
+  g.addColorStop(0.42, '#a8cfe6');
+  g.addColorStop(0.72, '#dfeaf0');
+  g.addColorStop(1, '#f8e8d4');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+
+  // 太阳
+  const sx = W * 0.78, sy = H * 0.16;
+  const sg = ctx.createRadialGradient(sx, sy, 0, sx, sy, 150);
+  sg.addColorStop(0, 'rgba(255,246,214,.95)');
+  sg.addColorStop(0.25, 'rgba(255,232,175,.45)');
+  sg.addColorStop(1, 'rgba(255,232,175,0)');
+  ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(sx, sy, 150, 0, 7); ctx.fill();
+
+  // 云（远景视差）
+  const par = 0.05;
+  const span = 2600;
+  const base = -camX * par * ppm;
+  ctx.fillStyle = 'rgba(255,255,255,.72)';
+  for (let i = 0; i < 26; i++) {
+    const wx = i * 220 + rnd(i) * 160;
+    let x = (wx + base) % span;
+    if (x < -300) x += span;
+    if (x > W + 300) continue;
+    const y = 40 + rnd(i + 9) * H * 0.22;
+    const s = 0.6 + rnd(i + 3) * 0.9;
+    ctx.beginPath();
+    ctx.ellipse(x, y, 46 * s, 13 * s, 0, 0, 7);
+    ctx.ellipse(x + 30 * s, y - 9 * s, 32 * s, 15 * s, 0, 0, 7);
+    ctx.ellipse(x - 32 * s, y + 2 * s, 28 * s, 10 * s, 0, 0, 7);
+    ctx.fill();
+  }
+}
+
+function drawHills() {
+  // 远山
+  const par = 0.10;
+  ctx.fillStyle = '#a9c0cc';
+  ctx.beginPath();
+  ctx.moveTo(-10, railY + 20);
+  for (let px = -10; px <= W + 10; px += 14) {
+    const wx = (px / ppm) + camX * par;
+    const y = railY - 2 * ppm
+      - (Math.sin(wx * 0.010 + 1.3) * 0.5 + 0.5) * H * 0.115
+      - (Math.sin(wx * 0.027 + 4.1) * 0.5 + 0.5) * H * 0.045;
+    ctx.lineTo(px, y);
+  }
+  ctx.lineTo(W + 10, railY + 20);
+  ctx.closePath(); ctx.fill();
+
+  // 近山
+  ctx.fillStyle = '#86a6a6';
+  ctx.beginPath();
+  ctx.moveTo(-10, railY + 20);
+  for (let px = -10; px <= W + 10; px += 12) {
+    const wx = (px / ppm) + camX * 0.16;
+    const y = railY - 1.2 * ppm
+      - (Math.sin(wx * 0.016 + 2.7) * 0.5 + 0.5) * H * 0.075
+      - (Math.sin(wx * 0.041 + 0.4) * 0.5 + 0.5) * H * 0.028;
+    ctx.lineTo(px, y);
+  }
+  ctx.lineTo(W + 10, railY + 20);
+  ctx.closePath(); ctx.fill();
+}
+
+function drawLand(horizonY) {
+  const g = ctx.createLinearGradient(0, horizonY, 0, railY + 6);
+  g.addColorStop(0, '#a8bda4');
+  g.addColorStop(0.55, '#8fa58a');
+  g.addColorStop(1, '#7c9277');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, horizonY, W, railY - horizonY + 8);
+
+  // 远处的树篱
+  ctx.fillStyle = 'rgba(96,124,92,.55)';
+  for (let i = Math.floor((camX * 0.42 - 6) / 4); i < (camX * 0.42 + VISIBLE_M + 6) / 4; i++) {
+    if (inSeaBg(0.42, i * 4, 26)) continue;           // 跨海段：桥后不种树篱
+    const x = (i * 4 - camX * 0.42) * ppm;
+    const w = (2.6 + rnd(i * 2.1) * 1.6) * ppm;
+    const h = (0.5 + rnd(i * 3.3) * 0.5) * ppm;
+    ctx.beginPath();
+    ctx.ellipse(x, railY - 0.25 * ppm, w * 0.5, h, 0, 0, 7);
+    ctx.fill();
+  }
+}
+
+/* 跨海段：把海面一路铺到地平线（桥后只剩海，不留绿地、远山、树篱） */
+function drawSeaBand(horizonY) {
+  const list = seaList();
+  if (!list.length) return;
+  const yTop = horizonY, hBand = railY - horizonY + 10;
+  for (let i = 0; i < list.length; i++) {
+    const sx0 = SX(list[i][0]), sx1 = SX(list[i][1]);
+    if (sx1 < -40 || sx0 > W + 40) continue;
+    const sg = ctx.createLinearGradient(0, yTop, 0, yTop + hBand);
+    sg.addColorStop(0, '#a9c6d4');
+    sg.addColorStop(0.55, '#7fa8bd');
+    sg.addColorStop(1, '#6f9db1');
+    ctx.fillStyle = sg;
+    ctx.fillRect(sx0, yTop, sx1 - sx0, hBand);
+  }
+}
+
+/* 背景层（视差层）上的跨海水面范围：世界坐标 x 在视差 p 层上的位置是 x + camX*(p-1)，
+   所以水面在背景层上的范围同样要平移 (p-1) 个 camX —— 不换算就会「桥刚过去房子就冒出来」。
+   margin 是岸线缓冲（米）：跨海段两端各留一段没房没树的岸线，出海/上岸有过渡。 */
+let _seaR = null;
+function seaList() {
+  if (!_seaR || scens.length !== _seaR.length) {
+    _seaR = [];
+    for (let i = 0; i < scens.length; i++) {
+      const o = scens[i];
+      if (o.sea) _seaR.push([o.river0, o.river1]);
+    }
+  }
+  return _seaR;
+}
+function inSeaBg(par, wx, margin) {
+  const list = seaList();
+  const off = camX * (par - 1);
+  for (let i = 0; i < list.length; i++) {
+    const r0 = list[i][0] + off, r1 = list[i][1] + off;
+    if (wx >= r0 - margin && wx <= r1 + margin) return true;
+  }
+  return false;
+}
+
+function drawCity(baseY) {
+  const par = 0.30;
+  const spacing = 23;
+  const startI = Math.floor((camX * par - 24) / spacing);
+  const endI = Math.ceil((camX * par + VISIBLE_M + 24) / spacing);
+  const walls = ['#cbd5d1', '#c1cdca', '#d3ccbe', '#bcc9c8', '#d8d5c9'];
+  const roofs = ['#8b8f8a', '#9c7f72', '#7d8a8b', '#6f7a76'];
+  for (let i = startI; i <= endI; i++) {
+    const wx = i * spacing + rnd(i) * 9;
+    const x = (wx - camX * par) * ppm;
+    const w = (8.5 + rnd(i + 5) * 7) * ppm;
+    const h = (3.6 + rnd(i + 11) * 5.2) * ppm;
+    if (rnd(i * 7.7) > 0.88) continue; // 空地
+    if (inSeaBg(par, wx, 40)) continue;               // 跨海段 + 岸线缓冲：背景不留房子
+
+    ctx.fillStyle = walls[Math.floor(rnd(i + 2) * walls.length)];
+    ctx.fillRect(x, baseY - h, w, h);
+    ctx.fillStyle = 'rgba(70,85,90,.10)';
+    ctx.fillRect(x, baseY - h, w, 0.35 * ppm);
+
+    // 屋顶
+    const roofH = (0.8 + rnd(i + 8) * 1.1) * ppm;
+    ctx.fillStyle = roofs[Math.floor(rnd(i + 4) * roofs.length)];
+    ctx.beginPath();
+    ctx.moveTo(x - 0.4 * ppm, baseY - h);
+    ctx.lineTo(x + w / 2, baseY - h - roofH);
+    ctx.lineTo(x + w + 0.4 * ppm, baseY - h);
+    ctx.closePath(); ctx.fill();
+
+    // 窗户
+    const cols = Math.max(1, Math.floor(w / (3.4 * ppm)));
+    for (let c = 0; c < cols; c++) {
+      for (let r2 = 0; r2 < 2; r2++) {
+        if (rnd(i * 17 + c * 5 + r2 * 3) > 0.52) continue;
+        ctx.fillStyle = 'rgba(92,118,130,.42)';
+        ctx.fillRect(x + (1.0 + c * 3.4) * ppm, baseY - h + (0.9 + r2 * 2.3) * ppm, 1.5 * ppm, 1.25 * ppm);
+      }
+    }
+    // 门
+    if (rnd(i + 13) > 0.5) {
+      ctx.fillStyle = 'rgba(80,95,100,.35)';
+      ctx.fillRect(x + w * 0.62, baseY - 1.9 * ppm, 0.8 * ppm, 1.9 * ppm);
+    }
+  }
+}
+
+function drawTrees(baseY) {
+  const par = 0.55;
+  const spacing = 7.5;
+  const startI = Math.floor((camX * par - 12) / spacing);
+  const endI = Math.ceil((camX * par + VISIBLE_M + 12) / spacing);
+  for (let i = startI; i <= endI; i++) {
+    if (rnd(i * 9.3) > 0.66) continue;
+    const wx = i * spacing + rnd(i * 3.7) * 5;
+    const x = (wx - camX * par) * ppm;
+    if (inSeaBg(par, wx, 30)) continue;                // 跨海段 + 岸线缓冲：不长树
+    const h = (2.6 + rnd(i * 5.1) * 2.8) * ppm;
+    const yb = baseY + 0.1 * ppm;
+
+    ctx.fillStyle = '#6b5f4c';
+    ctx.fillRect(x - 0.09 * ppm, yb - h * 0.45, 0.18 * ppm, h * 0.45);
+
+    const cx = x, cy = yb - h * 0.62;
+    const g = ctx.createRadialGradient(cx - h * 0.1, cy - h * 0.15, 1, cx, cy, h * 0.48);
+    g.addColorStop(0, '#89ae82');
+    g.addColorStop(0.6, '#6c9269');
+    g.addColorStop(1, '#4c6b4e');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, h * 0.30, h * 0.34, 0, 0, 7);
+    ctx.ellipse(cx - h * 0.20, cy + h * 0.10, h * 0.22, h * 0.24, 0, 0, 7);
+    ctx.ellipse(cx + h * 0.21, cy + h * 0.12, h * 0.20, h * 0.22, 0, 0, 7);
+    ctx.fill();
+  }
+}
+
+function drawCatenary() {
+  const CH = PANTO_TOP;      // 接触线高
+  const MH = CH + 1.05;      // 承力索高
+  const spacing = 42;
+  const startI = Math.floor((camX - 12) / spacing);
+  const endI = Math.ceil((camX + VISIBLE_M + 12) / spacing);
+
+  // 承力索（先画，在接触线后）
+  ctx.strokeStyle = 'rgba(70,85,95,.75)';
+  ctx.lineWidth = Math.max(1, 0.055 * ppm);
+  ctx.beginPath();
+  for (let i = startI - 1; i <= endI; i++) {
+    const x1 = SX(i * spacing), x2 = SX((i + 1) * spacing);
+    const y1 = SY(MH), y2 = SY(MH);
+    ctx.moveTo(x1, y1);
+    ctx.quadraticCurveTo((x1 + x2) / 2, SY(MH - 0.45), x2, y2);
+  }
+  ctx.stroke();
+
+  // 吊弦
+  ctx.strokeStyle = 'rgba(70,85,95,.45)';
+  ctx.lineWidth = Math.max(0.7, 0.028 * ppm);
+  ctx.beginPath();
+  for (let i = startI - 1; i <= endI; i++) {
+    for (let k = 1; k < 4; k++) {
+      const m = i * spacing + (spacing * k) / 4;
+      const x = SX(m);
+      if (x < -20 || x > W + 20) continue;
+      const sag = 0.45 * Math.sin((k / 4) * Math.PI);
+      ctx.moveTo(x, SY(MH - sag));
+      ctx.lineTo(x, SY(CH));
+    }
+  }
+  ctx.stroke();
+
+  // 接触线
+  ctx.strokeStyle = 'rgba(45,55,62,.9)';
+  ctx.lineWidth = Math.max(1.2, 0.06 * ppm);
+  ctx.beginPath();
+  ctx.moveTo(SX(startI * spacing - spacing), SY(CH));
+  ctx.lineTo(SX((endI + 1) * spacing), SY(CH));
+  ctx.stroke();
+
+  // 电杆
+  for (let i = startI; i <= endI; i++) {
+    const x = SX(i * spacing);
+    if (x < -60 || x > W + 60) continue;
+    const topY = SY(MH + 1.3);
+    const botY = SY(-0.4);
+    ctx.fillStyle = '#8d959a';
+    ctx.fillRect(x - 0.11 * ppm, topY, 0.22 * ppm, botY - topY);
+    ctx.fillStyle = 'rgba(40,50,56,.35)';
+    ctx.fillRect(x - 0.11 * ppm, topY, 0.08 * ppm, botY - topY);
+    // 悬臂
+    ctx.strokeStyle = '#7e868b'; ctx.lineWidth = Math.max(1, 0.07 * ppm);
+    ctx.beginPath();
+    ctx.moveTo(x, SY(MH + 0.9));
+    ctx.lineTo(x + 2.2 * ppm, SY(MH + 0.6));
+    ctx.lineTo(x + 2.2 * ppm, SY(CH + 0.15));
+    ctx.stroke();
+    // 绝缘子
+    ctx.fillStyle = '#cfd6da';
+    ctx.beginPath();
+    ctx.ellipse(x + 0.55 * ppm, SY(MH + 0.75), 0.16 * ppm, 0.1 * ppm, 0, 0, 7);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(x + 1.9 * ppm, SY(CH + 0.55), 0.13 * ppm, 0.09 * ppm, 0, 0, 7);
+    ctx.fill();
+  }
+}
+
+function drawPlatform(top, idx) {
+  const st = ROUTE[idx];
+  const name = st ? st.name : '';
+  const x0 = top - PLAT_BACK, x1 = top + PLAT_AHEAD;   // 站台 80 m，以 40 m 车长为基准
+  const sx0 = SX(x0), sx1 = SX(x1);
+  if (sx1 < -100 || sx0 > W + 100) return;
+
+  const topY = SY(PH);
+  const depth = 2.15 * ppm;       // 站台地面视觉厚度
+  const floorY = topY - depth;
+  const botY = SY(-0.55);
+  const propY = floorY + 0.8 * ppm;
+
+  // 后方树篱
+  const hedgeH = 0.78 * ppm;
+  ctx.fillStyle = '#4f6a49';
+  ctx.beginPath();
+  ctx.moveTo(sx0, floorY);
+  for (let m = x0; m < x1; m += 0.5) {
+    const i = Math.round(m / 0.5);
+    const y = floorY - hedgeH * (0.82 + 0.18 * Math.abs(Math.sin(i * 1.7)));
+    ctx.lineTo(SX(m), y);
+  }
+  ctx.lineTo(sx1, floorY);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = 'rgba(150,180,120,.30)';
+  ctx.fillRect(sx0, floorY - hedgeH * 0.98, sx1 - sx0, Math.max(1, 0.06 * ppm));
+
+  // 后方栏杆（可透视）
+  const fenceH = 0.95 * ppm;
+  ctx.fillStyle = 'rgba(236,238,234,.55)';
+  for (let m = x0; m < x1; m += 2.4) {
+    ctx.fillRect(SX(m), floorY - fenceH, Math.max(1, 0.05 * ppm), fenceH);
+  }
+  ctx.fillStyle = 'rgba(236,238,234,.7)';
+  ctx.fillRect(sx0, floorY - fenceH, sx1 - sx0, Math.max(1, 0.055 * ppm));
+  ctx.fillRect(sx0, floorY - fenceH * 0.52, sx1 - sx0, Math.max(1, 0.04 * ppm));
+
+  // 主体（正面）
+  const g = ctx.createLinearGradient(0, topY, 0, botY);
+  g.addColorStop(0, '#cfcabb');
+  g.addColorStop(0.35, '#bdb8a8');
+  g.addColorStop(1, '#8b8779');
+  ctx.fillStyle = g;
+  ctx.fillRect(sx0, floorY, sx1 - sx0, botY - floorY);
+
+  // 站台地面（向后延伸的视觉面）
+  const g2 = ctx.createLinearGradient(0, floorY, 0, topY);
+  g2.addColorStop(0, '#f0ead9');
+  g2.addColorStop(0.6, '#e4dfcf');
+  g2.addColorStop(1, '#cec9b8');
+  ctx.fillStyle = g2;
+  ctx.fillRect(sx0, floorY, sx1 - sx0, depth);
+
+  // 地面接缝
+  ctx.fillStyle = 'rgba(120,115,104,.16)';
+  for (let m = x0; m < x1; m += 1.2) {
+    ctx.fillRect(SX(m), floorY, Math.max(1, 0.025 * ppm), depth * 0.85);
+  }
+  ctx.fillStyle = 'rgba(120,115,104,.13)';
+  ctx.fillRect(sx0, floorY + depth * 0.42, sx1 - sx0, Math.max(1, 0.03 * ppm));
+
+  // 白线（站台边缘）
+  ctx.fillStyle = 'rgba(255,255,255,.95)';
+  ctx.fillRect(sx0, topY - 0.14 * ppm, sx1 - sx0, 0.14 * ppm);
+  // 内白线
+  ctx.fillStyle = 'rgba(255,255,255,.55)';
+  ctx.fillRect(sx0, topY - 0.46 * ppm, sx1 - sx0, 0.05 * ppm);
+  // 黄色盲道
+  ctx.fillStyle = 'rgba(226,183,58,.9)';
+  ctx.fillRect(sx0, topY - 1.02 * ppm, sx1 - sx0, 0.34 * ppm);
+  ctx.fillStyle = 'rgba(255,255,255,.18)';
+  for (let m = x0; m < x1; m += 0.6) {
+    ctx.fillRect(SX(m), topY - 1.00 * ppm, Math.max(1, 0.16 * ppm), 0.30 * ppm);
+  }
+
+  // 立面接缝与阴影
+  ctx.fillStyle = 'rgba(90,86,78,.28)';
+  for (let m = x0; m < x1; m += 3) {
+    ctx.fillRect(SX(m), topY, Math.max(1, 0.05 * ppm), botY - topY);
+  }
+  const sh = ctx.createLinearGradient(0, topY, 0, topY + 0.9 * ppm);
+  sh.addColorStop(0, 'rgba(60,55,48,.40)');
+  sh.addColorStop(1, 'rgba(60,55,48,0)');
+  ctx.fillStyle = sh;
+  ctx.fillRect(sx0, topY, sx1 - sx0, 0.9 * ppm);
+
+  // 站台端部斜坡
+  ctx.fillStyle = '#a8a395';
+  ctx.beginPath();
+  ctx.moveTo(sx1, topY);
+  ctx.lineTo(SX(x1 + 3.2), botY);
+  ctx.lineTo(sx1, botY);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,.5)';
+  ctx.fillRect(sx1 - 0.25 * ppm, topY - 1.02 * ppm, 0.25 * ppm, 1.02 * ppm);
+
+  // 雨棚（含柱子）
+  drawCanopy(x0, x1, floorY, topY);
+
+  // 站台设施
+  drawStationName(top, idx);
+  drawBench(top + 8, propY);
+  drawVending(top + 13.5, propY);
+  drawClock(top + 18, propY);
+  drawStopMarker(propY, topY, top);
+}
+
+function drawCanopy(x0, x1, floorY, topY) {
+  const ca = x0 + 3, cb = x1 - 3;
+  const beamY = SY(4.14);
+  const roofTop = SY(5.05);
+  const fascia = SY(4.20);
+
+  // 柱
+  for (let m = ca + 4; m < cb; m += 9) {
+    const x = SX(m);
+    if (x < -30 || x > W + 30) continue;
+    ctx.fillStyle = '#9a9e9c';
+    ctx.fillRect(x - 0.10 * ppm, beamY, 0.20 * ppm, topY - beamY);
+    ctx.fillStyle = 'rgba(255,255,255,.25)';
+    ctx.fillRect(x - 0.10 * ppm, beamY, 0.07 * ppm, topY - beamY);
+    ctx.fillStyle = 'rgba(0,0,0,.10)';
+    ctx.fillRect(x + 0.04 * ppm, beamY, 0.06 * ppm, topY - beamY);
+    // 灯
+    ctx.fillStyle = 'rgba(255,240,200,.9)';
+    rr(ctx, x + 0.35 * ppm, beamY - 0.1 * ppm, 0.34 * ppm, 0.16 * ppm, 0.06 * ppm);
+    ctx.fill();
+    const lg = ctx.createRadialGradient(x + 0.52 * ppm, beamY, 1, x + 0.52 * ppm, beamY, 1.4 * ppm);
+    lg.addColorStop(0, 'rgba(255,235,180,.25)');
+    lg.addColorStop(1, 'rgba(255,235,180,0)');
+    ctx.fillStyle = lg;
+    ctx.beginPath(); ctx.arc(x + 0.52 * ppm, beamY, 1.4 * ppm, 0, 7); ctx.fill();
+  }
+
+  // 雨棚阴影
+  const sg = ctx.createLinearGradient(0, fascia, 0, topY);
+  sg.addColorStop(0, 'rgba(25,32,36,.42)');
+  sg.addColorStop(0.55, 'rgba(25,32,36,.16)');
+  sg.addColorStop(1, 'rgba(30,35,40,0)');
+  ctx.fillStyle = sg;
+  ctx.fillRect(SX(ca), fascia, SX(cb) - SX(ca), topY - fascia);
+
+  // 屋面（厚板，带檐口）
+  ctx.fillStyle = '#6b7674';
+  ctx.fillRect(SX(ca), roofTop, SX(cb) - SX(ca), fascia - roofTop);
+  ctx.fillStyle = 'rgba(255,255,255,.55)';
+  ctx.fillRect(SX(ca), roofTop, SX(cb) - SX(ca), Math.max(2, 0.10 * ppm));
+  // 檐口板
+  ctx.fillStyle = '#49544f';
+  ctx.fillRect(SX(ca), fascia - 0.22 * ppm, SX(cb) - SX(ca), 0.22 * ppm);
+  ctx.fillStyle = 'rgba(0,0,0,.25)';
+  ctx.fillRect(SX(ca), fascia - 0.04 * ppm, SX(cb) - SX(ca), 0.04 * ppm);
+  // 檐口分格
+  ctx.fillStyle = 'rgba(255,255,255,.22)';
+  for (let m = ca; m < cb; m += 1.6) {
+    ctx.fillRect(SX(m), roofTop, Math.max(1, 0.05 * ppm), fascia - roofTop);
+  }
+}
+
+/* JR 西日本样式駅名標：白地 + 上部站名（かな・ローマ字）+ 底部蓝带（前一站 / 下一站） */
+function drawStationName(top, idx) {
+  const st = ROUTE[idx];
+  if (!st) return;
+  const prev = ROUTE[idx - 1], next = ROUTE[idx + 1];
+  const w = 5.6 * ppm, h = 1.56 * ppm;   // 5.6 × 1.56 m（3.6:1），比实物略放大以保可读
+  const mx = SX(top + 2);
+  const y = SY(4.86);
+  if (mx + w < -200 || mx > W + 200) return;
+
+  // 吊杆
+  ctx.fillStyle = 'rgba(44,50,56,.55)';
+  ctx.fillRect(mx + 0.55 * ppm, y - 0.62 * ppm, 0.05 * ppm, 0.62 * ppm);
+  ctx.fillRect(mx + w - 0.60 * ppm, y - 0.62 * ppm, 0.05 * ppm, 0.62 * ppm);
+
+  // 板面
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,.30)';
+  ctx.shadowBlur = 7; ctx.shadowOffsetY = 3;
+  ctx.fillStyle = '#fafaf6';
+  rr(ctx, mx, y, w, h, 0.05 * ppm); ctx.fill();
+  ctx.restore();
+  ctx.strokeStyle = '#98a0a5'; ctx.lineWidth = Math.max(1, 0.027 * ppm);
+  rr(ctx, mx, y, w, h, 0.05 * ppm); ctx.stroke();
+
+  // 底部蓝带（裁剪在圆角内）
+  const bandH = 0.41 * ppm, bandY = y + h - bandH;
+  ctx.save();
+  rr(ctx, mx, y, w, h, 0.05 * ppm); ctx.clip();
+  ctx.fillStyle = '#0b5cab';
+  ctx.fillRect(mx, bandY, w, bandH);
+  ctx.restore();
+
+  // JR 标记（已按用户要求去掉）
+
+  // 自适应字号：超出可用宽度就等比缩小
+  const FIT = (txt, maxW, px, weight, fam) => {
+    let s = px;
+    for (let i = 0; i < 26; i++) {
+      ctx.font = weight + ' ' + s + 'px ' + fam;
+      if (ctx.measureText(txt).width <= maxW || s <= 5) break;
+      s *= 0.94;
+    }
+    return s;
+  };
+  const CJK = '"Noto Sans SC","Microsoft YaHei",sans-serif';
+  const LAT = '"Bahnschrift","Segoe UI",sans-serif';
+
+  // 站名（汉字）
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#1b2b33';
+  const nameSize = FIT(st.name, w * 0.86, 0.575 * ppm, '500', CJK);
+  ctx.font = `500 ${nameSize}px ${CJK}`;
+  ctx.fillText(st.name, mx + w * 0.5, y + 0.43 * ppm);
+
+  // かな ／ ローマ字（左右各半栏，左右留白不越界）
+  ctx.fillStyle = '#455a66';
+  const halfW = w * 0.40;
+  const subSize = 0.197 * ppm;
+  const kanaS = FIT(st.kana, halfW, subSize, '400', CJK);
+  ctx.font = `400 ${kanaS}px ${CJK}`;
+  ctx.textAlign = 'right';
+  ctx.fillText(st.kana, mx + w * 0.5 - 0.14 * ppm, y + 0.95 * ppm);
+  const romaS = FIT(st.roma, halfW, subSize, '400', LAT);
+  ctx.font = `400 ${romaS}px ${LAT}`;
+  ctx.textAlign = 'left';
+  ctx.fillText(st.roma, mx + w * 0.5 + 0.14 * ppm, y + 0.95 * ppm);
+
+  // 蓝带文字：← 前一站 ／ 下一站 →
+  ctx.fillStyle = '#f4f8fc';
+  ctx.textBaseline = 'middle';
+  const bandW = w - 0.44 * ppm;
+  if (prev) {
+    const t = '← ' + prev.name;
+    const bs = FIT(t, bandW * 0.47, 0.215 * ppm, '700', CJK);
+    ctx.font = `700 ${bs}px ${CJK}`;
+    ctx.textAlign = 'left';
+    ctx.fillText(t, mx + 0.22 * ppm, bandY + bandH * 0.52);
+  }
+  if (next) {
+    const t = next.name + ' →';
+    const bs = FIT(t, bandW * 0.47, 0.215 * ppm, '700', CJK);
+    ctx.font = `700 ${bs}px ${CJK}`;
+    ctx.textAlign = 'right';
+    ctx.fillText(t, mx + w - 0.22 * ppm, bandY + bandH * 0.52);
+  }
+}
+
+function drawBench(x, floorY) {
+  const sx = SX(x);
+  if (sx < -100 || sx > W + 100) return;
+  const w = 1.9 * ppm, h = 0.42 * ppm;
+  ctx.fillStyle = '#7c6a55';
+  rr(ctx, sx, floorY - 0.05 * ppm, w, 0.12 * ppm, 0.03 * ppm); ctx.fill();
+  ctx.fillStyle = '#9a876d';
+  rr(ctx, sx, floorY - 0.55 * ppm, w, 0.30 * ppm, 0.05 * ppm); ctx.fill();
+  ctx.fillStyle = '#5d5f5f';
+  ctx.fillRect(sx + 0.08 * ppm, floorY - 0.05 * ppm, 0.09 * ppm, 0.05 * ppm);
+  ctx.fillRect(sx + w - 0.17 * ppm, floorY - 0.05 * ppm, 0.09 * ppm, 0.05 * ppm);
+}
+
+function drawVending(x, floorY) {
+  const sx = SX(x);
+  if (sx < -100 || sx > W + 100) return;
+  const w = 1.0 * ppm, h = 1.9 * ppm;
+  ctx.fillStyle = '#2a5f8f';
+  rr(ctx, sx, floorY - h, w, h, 0.05 * ppm); ctx.fill();
+  ctx.fillStyle = 'rgba(180,225,255,.85)';
+  ctx.fillRect(sx + 0.10 * ppm, floorY - h + 0.16 * ppm, w - 0.20 * ppm, 0.7 * ppm);
+  ctx.fillStyle = 'rgba(255,255,255,.9)';
+  for (let r2 = 0; r2 < 2; r2++) {
+    for (let c = 0; c < 4; c++) {
+      ctx.fillRect(sx + (0.16 + c * 0.17) * ppm, floorY - h + (0.24 + r2 * 0.28) * ppm, 0.11 * ppm, 0.16 * ppm);
+    }
+  }
+  ctx.fillStyle = 'rgba(0,0,0,.25)';
+  ctx.fillRect(sx + 0.12 * ppm, floorY - 0.55 * ppm, w - 0.24 * ppm, 0.28 * ppm);
+}
+
+function drawClock(x, floorY) {
+  const sx = SX(x);
+  if (sx < -80 || sx > W + 80) return;
+  const poleH = 2.6 * ppm;
+  ctx.fillStyle = '#6f7679';
+  ctx.fillRect(sx - 0.04 * ppm, floorY - poleH, 0.08 * ppm, poleH);
+  const cy = floorY - poleH;
+  ctx.fillStyle = '#f5f5f0';
+  ctx.beginPath(); ctx.arc(sx, cy, 0.34 * ppm, 0, 7); ctx.fill();
+  ctx.strokeStyle = '#4a555c'; ctx.lineWidth = Math.max(1, 0.05 * ppm); ctx.stroke();
+  ctx.strokeStyle = '#2c353b'; ctx.lineWidth = Math.max(1, 0.045 * ppm);
+  ctx.beginPath();
+  ctx.moveTo(sx, cy); ctx.lineTo(sx, cy - 0.20 * ppm);
+  ctx.moveTo(sx, cy); ctx.lineTo(sx + 0.14 * ppm, cy + 0.07 * ppm);
+  ctx.stroke();
+}
+
+/* 停止位置目標：橙色菱形白芯标 + 立杆 + 站台边缘的地面标记 */
+function drawStopMarker(baseY, edgeY, top) {
+  const x = SX(top);
+  if (x < -200 || x > W + 200) return;
+
+  // 立柱
+  const poleTop = SY(2.75);
+  ctx.fillStyle = '#d8dcda';
+  ctx.fillRect(x - 0.045 * ppm, poleTop, 0.09 * ppm, baseY - poleTop);
+  ctx.fillStyle = '#9aa2a5';
+  ctx.fillRect(x - 0.045 * ppm, poleTop, 0.03 * ppm, baseY - poleTop);
+
+  // 橙色菱形板（白芯）
+  const s = 1.05 * ppm;                  // 对角线尺寸（实物约 0.6 m，略放大以保可辨）
+  const cy = poleTop - s * 0.5 - 0.02 * ppm;
+  const half = s * 0.3536;               // 半径 = 对角线/2 → 边长 s*0.7071
+  ctx.save();
+  ctx.translate(x, cy);
+  ctx.rotate(Math.PI / 4);
+  ctx.shadowColor = 'rgba(0,0,0,.28)';
+  ctx.shadowBlur = 6; ctx.shadowOffsetY = 2;
+  ctx.fillStyle = '#ef6a1e';
+  rr(ctx, -half, -half, half * 2, half * 2, 0.03 * ppm); ctx.fill();
+  ctx.restore();
+  // 白芯
+  ctx.save();
+  ctx.translate(x, cy);
+  ctx.rotate(Math.PI / 4);
+  ctx.fillStyle = '#fdfbf4';
+  const in1 = half * 0.55;
+  rr(ctx, -in1, -in1, in1 * 2, in1 * 2, 0.02 * ppm); ctx.fill();
+  ctx.restore();
+
+  // 地面标记：站台边缘的白色停止线 + 橙色三角
+  ctx.fillStyle = 'rgba(255,255,255,.95)';
+  ctx.fillRect(x - 0.65 * ppm, edgeY - 0.16 * ppm, 1.3 * ppm, 0.10 * ppm);
+  ctx.fillStyle = '#ef6a1e';
+  ctx.beginPath();
+  ctx.moveTo(x, edgeY - 0.30 * ppm);
+  ctx.lineTo(x - 0.17 * ppm, edgeY - 0.10 * ppm);
+  ctx.lineTo(x + 0.17 * ppm, edgeY - 0.10 * ppm);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function drawTrack() {
+  const bDepth = 1.45 * ppm;          // 道床厚度
+  const by = railY + bDepth;
+
+  // 道床
+  const g = ctx.createLinearGradient(0, railY, 0, by);
+  g.addColorStop(0, '#8b8477');
+  g.addColorStop(0.45, '#736d62');
+  g.addColorStop(1, '#575148');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, railY, W, bDepth);
+
+  // 道床碎石纹理
+  const st = 0.42;
+  const i0 = Math.floor((camX - 2) / st), i1 = Math.ceil((camX + VISIBLE_M + 2) / st);
+  for (let i = i0; i <= i1; i++) {
+    const x = SX(i * st + rnd(i) * 0.36);
+    const y = railY + (0.22 + rnd(i + 3) * 1.15) * ppm;
+    ctx.fillStyle = rnd(i + 7) > 0.5 ? 'rgba(255,255,255,.07)' : 'rgba(0,0,0,.09)';
+    ctx.fillRect(x, y, Math.max(1, 0.16 * ppm), Math.max(1, 0.09 * ppm));
+  }
+
+  // 枕木
+  const sp = 0.62;
+  const s0 = Math.floor((camX - 1) / sp), s1 = Math.ceil((camX + VISIBLE_M + 1) / sp);
+  ctx.fillStyle = '#4b4238';
+  for (let i = s0; i <= s1; i++) {
+    ctx.fillRect(SX(i * sp), railY + 0.02 * ppm, 0.30 * ppm, 0.24 * ppm);
+  }
+  ctx.fillStyle = 'rgba(255,255,255,.08)';
+  for (let i = s0; i <= s1; i++) {
+    ctx.fillRect(SX(i * sp), railY + 0.02 * ppm, 0.30 * ppm, 0.05 * ppm);
+  }
+
+  // 远侧轨
+  ctx.fillStyle = '#8d9296';
+  ctx.fillRect(0, railY - 0.30 * ppm, W, 0.09 * ppm);
+
+  // 近侧钢轨
+  ctx.fillStyle = '#4e565c';
+  ctx.fillRect(0, railY - 0.05 * ppm, W, 0.20 * ppm);
+  ctx.fillStyle = '#c8d0d5';
+  ctx.fillRect(0, railY - 0.05 * ppm, W, 0.055 * ppm);
+  ctx.fillStyle = 'rgba(255,255,255,.65)';
+  ctx.fillRect(0, railY - 0.05 * ppm, W, 0.02 * ppm);
+
+  // 电缆槽
+  ctx.fillStyle = 'rgba(58,56,52,.45)';
+  ctx.fillRect(0, railY + 0.52 * ppm, W, 0.20 * ppm);
+  ctx.fillStyle = 'rgba(255,255,255,.06)';
+  ctx.fillRect(0, railY + 0.52 * ppm, W, 0.04 * ppm);
+
+  // 石砌护坡
+  ctx.fillStyle = '#6c675b';
+  ctx.fillRect(0, by, W, 0.52 * ppm);
+  ctx.fillStyle = 'rgba(255,255,255,.06)';
+  for (let i = Math.floor((camX - 2) / 1.1); i < (camX + VISIBLE_M + 2) / 1.1; i++) {
+    const x = SX(i * 1.1 + (i % 2) * 0.55);
+    ctx.fillRect(x, by + 0.05 * ppm, 0.62 * ppm, 0.16 * ppm);
+    ctx.fillRect(x + 0.28 * ppm, by + 0.28 * ppm, 0.62 * ppm, 0.16 * ppm);
+  }
+  ctx.fillStyle = 'rgba(0,0,0,.22)';
+  ctx.fillRect(0, by + 0.50 * ppm, W, 0.05 * ppm);
+
+  // 下方草地
+  const gy = by + 0.55 * ppm;
+  const gg = ctx.createLinearGradient(0, gy, 0, H);
+  gg.addColorStop(0, '#5e7651');
+  gg.addColorStop(0.5, '#4a5f40');
+  gg.addColorStop(1, '#2f3d28');
+  ctx.fillStyle = gg;
+  ctx.fillRect(0, gy, W, H - gy);
+
+  // 前景草丛
+  const gt = 0.9;
+  for (let i = Math.floor((camX - 2) / gt); i < (camX + VISIBLE_M + 2) / gt; i++) {
+    const x = SX(i * gt + rnd(i * 1.7) * 0.7);
+    const hh = (0.25 + rnd(i * 2.9) * 0.55) * ppm;
+    const yy = gy + 0.15 * ppm + rnd(i * 4.3) * (H - gy) * 0.5;
+    ctx.strokeStyle = 'rgba(126,158,110,.55)';
+    ctx.lineWidth = Math.max(1, 0.035 * ppm);
+    ctx.beginPath();
+    ctx.moveTo(x, yy);
+    ctx.lineTo(x - hh * 0.3, yy - hh);
+    ctx.moveTo(x + 0.05 * ppm, yy);
+    ctx.lineTo(x + hh * 0.35, yy - hh * 0.85);
+    ctx.moveTo(x - 0.04 * ppm, yy);
+    ctx.lineTo(x - hh * 0.05, yy - hh * 0.95);
+    ctx.stroke();
+  }
+}
+
+/* ============ 沿途景物：河道与桥梁、道口 ============ */
+const RIVER_NAMES = ['芥川', '藻川', '猪名川', '武庫川', '夙川', '芦屋川'];
+const SEA_NAMES = ['瀬戸大橋', '明石海峡大橋', '大阪湾連絡橋'];
+let scen = { leg: -1, river0: 0, river1: 0, bx0: 0, bx1: 0, crossings: [], name: '', label: '', sea: false, type: 'girder' };
+
+/* 每个区间排一次（绝对里程）：河道固定在区间中段，两处道口避开河道与信号机 */
+function buildScenery(i) {
+  const a = STN[i - 1], b = STN[i];
+  const dist = b - a;
+  const span0 = a + 30, span1 = b - PLAT_BACK - 8;
+  const span = Math.max(140, span1 - span0);
+  const seed = i * 41 + 7;
+  const si = i;
+  const o = { leg: i, crossings: [] };
+  // 第 3、5 区间是跨海长桥（大桁架／斜张桥）；其余是河川桥（钢板梁／桁架／拱桥）
+  o.sea = (si === 3 || si === 5);
+  o.type = o.sea ? (si === 5 ? 'cable' : 'seabridge')
+                 : (si === 2 ? 'truss' : (si === 4 ? 'arch' : 'girder'));
+  const rw = o.sea ? 210 + rnd(seed) * 90 : 44 + rnd(seed) * 28;   // 海面 210–300 m
+  const rc = span0 + span * (0.32 + rnd(seed + 1) * 0.30);
+  const half = rw / 2;
+  let rc0 = rc;
+  {                                                    // 河道让开信号机（别让灯柱立在水里）
+    /* 跨海段要离站台远一点：水面尽头离到达站站台前端留 45 m，不然桥一出水就顶到站台 */
+    const back = o.sea ? 45 : 0;
+    const lo = span0 + half + 2, hi = Math.max(lo, span1 - half - 2 - back);
+    const free = v => !sigsAll.some(g => Math.abs(g.pos - v) < half + 10);
+    rc0 = Math.min(hi, Math.max(lo, rc));
+    if (!free(rc0)) {
+      let found = null;
+      for (let k = 1; k < 40 && found === null; k++) {
+        for (const sgn of [-1, 1]) {
+          const cand = rc0 + sgn * k * 6;
+          if (cand < lo - 0.5 || cand > hi + 0.5) continue;
+          if (free(cand)) { found = cand; break; }
+        }
+      }
+      rc0 = found === null ? rc0 : found;
+    }
+  }
+  o.river0 = rc0 - half;
+  o.river1 = rc0 + half;
+  o.bx0 = o.river0 - 4;                         // 桥台外伸 4 m
+  o.bx1 = o.river1 + 4;
+  o.name = RIVER_NAMES[i % RIVER_NAMES.length];
+  o.label = o.sea ? SEA_NAMES[i % SEA_NAMES.length] : o.name + '橋梁';
+  const cand = [span0 + span * 0.12 + rnd(seed + 2) * 30,
+                span0 + span * 0.84 + rnd(seed + 3) * 24];
+  for (const c of cand) {
+    if (c < span0 + 8 || c > span1 - 2) continue;
+    if (c > o.bx0 - 30 && c < o.bx1 + 30) continue;             // 让开河道
+    if (sigsAll.some(g => Math.abs(g.pos - c) < 16)) continue;  // 让开信号机
+    if (o.crossings.some(x => Math.abs(x - c) < 60)) continue;
+    o.crossings.push(c);
+  }
+  return o;
+}
+
+/* 跨海段的水面范围（绝对里程），背景层用它来「出海即无房无树」 */
+function drawScenery() {
+  const t = performance.now() / 1000;
+  const visW = W / ppm;
+  for (let i = 0; i < scens.length; i++) {
+    const o = scens[i];
+    const near = !(o.river1 < camX - 90 || o.river0 > camX + visW + 90);
+    if (near) {
+      scen = o;
+      drawRiver(t);
+      drawBridge();
+    }
+    for (let k = 0; k < o.crossings.length; k++) {
+      const c = o.crossings[k];
+      if (c < camX - 90 || c > camX + visW + 90) continue;
+      scen = o;
+      drawCrossing(c, t);
+    }
+  }
+}
+
+/* ---- 河道：护坡 + 水面 + 涟漪 ---- */
+function drawRiver(t) {
+  if (scen.river1 < camX - 70 || scen.river0 > camX + W / ppm + 70) return;
+  const top = railY + 2.47 * ppm;                   // 梁底高度＝水面所在这一层
+  const x0 = SX(scen.river0), x1 = SX(scen.river1);
+  const ww = 1.7 * ppm;                             // 石砌河岸宽度
+  const yA = railY + 1.2 * ppm;
+
+  ctx.fillStyle = scen.sea ? '#8e9296' : '#6d6a5d';   // 两端河岸／海堤
+  ctx.fillRect(x0, yA, ww, H - yA);
+  ctx.fillRect(x1 - ww, yA, ww, H - yA);
+  ctx.fillStyle = 'rgba(0,0,0,.20)';
+  ctx.fillRect(x0 + ww * 0.55, yA, ww * 0.45, H - yA);
+  ctx.fillRect(x1 - ww * 0.45, yA, ww * 0.45, H - yA);
+
+  const wg = ctx.createLinearGradient(0, top, 0, H);
+  if (scen.sea) {
+    wg.addColorStop(0, '#6f9db1');
+    wg.addColorStop(0.26, '#3f7891');
+    wg.addColorStop(1, '#14374b');
+  } else {
+    wg.addColorStop(0, '#7fb0c2');
+    wg.addColorStop(0.30, '#4f849b');
+    wg.addColorStop(1, '#22465a');
+  }
+  ctx.fillStyle = wg;
+  ctx.fillRect(x0 + ww, top, x1 - x0 - ww * 2, H - top);
+
+  ctx.fillStyle = 'rgba(255,255,255,.32)';         // 水际线
+  ctx.fillRect(x0 + ww, top + 0.04 * ppm, x1 - x0 - ww * 2, Math.max(1, 0.07 * ppm));
+
+  ctx.strokeStyle = 'rgba(226,244,250,.42)';       // 涟漪
+  ctx.lineWidth = Math.max(1, 0.06 * ppm);
+  for (let k = 0; k < 10; k++) {
+    const yy = top + (0.9 + k * 1.5) * ppm;
+    if (yy > H) break;
+    const off = ((t * (0.55 + k * 0.1)) % 6) * ppm;
+    ctx.beginPath();
+    for (let xx = x0 + ww + off; xx < x1 - ww; xx += 6 * ppm) {
+      ctx.moveTo(xx, yy);
+      ctx.lineTo(xx + 2.0 * ppm, yy);
+    }
+    ctx.stroke();
+  }
+}
+
+/* ---- 桥梁：钢板梁桥 / 下路桁架桥 / 跨海斜张桥 ---- */
+function drawBridge() {
+  if (scen.bx1 < camX - 70 || scen.bx0 > camX + W / ppm + 70) return;
+  const by = railY + 1.45 * ppm;
+  const gh = (scen.sea ? 1.75 : (scen.type === 'arch' ? 1.25 : 1.02)) * ppm;
+  const gx0 = SX(scen.bx0), gx1 = SX(scen.bx1);
+  const sea = scen.sea;
+
+  // 桥墩（立在水中，下端没入水面）；跨海桥按 30 m 一跨布墩
+  const pierTop = by + gh - 0.1 * ppm;
+  let pierM;
+  if (sea) {
+    pierM = [];
+    for (let m = scen.river0 + 16; m < scen.river1 - 10; m += 30) pierM.push(m);
+  } else {
+    pierM = [scen.river0 + 5, (scen.river0 + scen.river1) / 2, scen.river1 - 5];
+  }
+  pierM.forEach(px0 => {
+    const px = SX(px0), w = 1.7 * ppm;
+    if (px + w < -24 || px - w > W + 24) return;
+    const pg = ctx.createLinearGradient(px - w / 2, 0, px + w / 2, 0);
+    pg.addColorStop(0, '#8d9296'); pg.addColorStop(0.42, '#b6bbbf'); pg.addColorStop(1, '#767c80');
+    ctx.fillStyle = pg;
+    ctx.fillRect(px - w / 2, pierTop, w, H - pierTop);
+    ctx.fillStyle = 'rgba(0,0,0,.16)';
+    ctx.fillRect(px + w * 0.26, pierTop, w * 0.24, H - pierTop);
+  });
+
+  // 钢板梁
+  const g = ctx.createLinearGradient(0, by, 0, by + gh);
+  g.addColorStop(0, '#606870');
+  g.addColorStop(0.5, '#4b545c');
+  g.addColorStop(1, '#333b42');
+  ctx.fillStyle = g;
+  ctx.fillRect(gx0, by, gx1 - gx0, gh);
+  ctx.fillStyle = '#757e85';
+  ctx.fillRect(gx0, by, gx1 - gx0, 0.15 * ppm);
+  ctx.fillStyle = '#242b31';
+  ctx.fillRect(gx0, by + gh - 0.13 * ppm, gx1 - gx0, 0.13 * ppm);
+
+  // 竖向加劲肋
+  ctx.strokeStyle = 'rgba(18,24,28,.5)';
+  ctx.lineWidth = Math.max(1, 0.05 * ppm);
+  for (let m = scen.bx0 + 2.4; m < scen.bx1 - 1.2; m += 2.6) {
+    const px = SX(m);
+    if (px < -20 || px > W + 20) continue;
+    ctx.beginPath();
+    ctx.moveTo(px, by + 0.16 * ppm);
+    ctx.lineTo(px, by + gh - 0.14 * ppm);
+    ctx.stroke();
+  }
+
+  // 高欄（远侧，列车画在它前面）：高度约车高的三分之一
+  const ry0 = railY - 1.16 * ppm, ry1 = railY - 0.86 * ppm;
+  const drawRail = () => {
+    ctx.strokeStyle = 'rgba(206,222,230,.9)';
+    ctx.lineWidth = Math.max(1, 0.075 * ppm);
+    ctx.beginPath();
+    ctx.moveTo(gx0, ry0); ctx.lineTo(gx1, ry0);
+    ctx.moveTo(gx0, ry1); ctx.lineTo(gx1, ry1);
+    ctx.stroke();
+    for (let m = scen.bx0 + 1.2; m < scen.bx1; m += 2.2) {
+      const px = SX(m);
+      if (px < -20 || px > W + 20) continue;
+      ctx.beginPath();
+      ctx.moveTo(px, ry0 - 0.1 * ppm);
+      ctx.lineTo(px, ry1);
+      ctx.stroke();
+    }
+  };
+
+  // 桁架（下路式）：上弦杆 + 竖杆 + X 斜杆；跨海桥用更高更疏的大跨度桁架
+  const drawTruss = (trussH, panel, col, dbl) => {
+    const tyTop = railY - trussH, tyBot = railY - 0.5 * ppm;
+    ctx.strokeStyle = col;
+    ctx.lineWidth = Math.max(2, 0.2 * ppm);
+    ctx.beginPath();
+    ctx.moveTo(gx0, tyTop); ctx.lineTo(gx1, tyTop);
+    ctx.moveTo(gx0, tyBot); ctx.lineTo(gx1, tyBot);
+    ctx.stroke();
+    ctx.lineWidth = Math.max(1.4, 0.13 * ppm);
+    for (let k = 0, m = scen.bx0; m < scen.bx1 - 0.1; m += panel, k++) {
+      const pa = SX(m), pb = SX(Math.min(m + panel, scen.bx1));
+      if (pb < -20 || pa > W + 20) continue;
+      ctx.beginPath();
+      ctx.moveTo(pa, tyTop); ctx.lineTo(pa, tyBot);                       // 竖杆
+      ctx.moveTo(pa, k % 2 ? tyTop : tyBot);
+      ctx.lineTo(pb, k % 2 ? tyBot : tyTop);                              // 斜杆（交叉）
+      if (dbl) {
+        ctx.moveTo(pa, k % 2 ? tyBot : tyTop);
+        ctx.lineTo(pb, k % 2 ? tyTop : tyBot);
+      }
+      ctx.stroke();
+    }
+    // 端柱加粗
+    ctx.lineWidth = Math.max(2.5, 0.3 * ppm);
+    ctx.beginPath();
+    ctx.moveTo(gx0 + 1, tyTop); ctx.lineTo(gx0 + 1, tyBot);
+    ctx.moveTo(gx1 - 1, tyTop); ctx.lineTo(gx1 - 1, tyBot);
+    ctx.stroke();
+  };
+
+  if (scen.type === 'truss') {
+    drawTruss(5.6 * ppm, 5.2, '#8c9a92', false);
+    drawRail();
+  } else if (scen.type === 'seabridge') {
+    // 跨海大桁架（瀬戸大橋那样的长桁架）
+    drawTruss(7.6 * ppm, 9.0, '#7d8c84', true);
+    drawRail();
+  } else if (scen.type === 'arch') {
+    // 拱桥：拱肋 + 吊杆（JR 常见的上路式钢拱）
+    drawRail();
+    const spanW = scen.bx1 - scen.bx0;
+    const rise = Math.min(9.2, Math.max(5.4, spanW * 0.17));
+    const archY = m => railY - 0.6 * ppm - rise * ppm *
+      Math.sin(Math.PI * (m - scen.bx0) / spanW);
+    ctx.strokeStyle = '#b3bcc0';
+    ctx.lineWidth = Math.max(2.5, 0.42 * ppm);
+    ctx.beginPath();
+    for (let m = scen.bx0; m <= scen.bx1 + 0.01; m += 0.8) {
+      const px = SX(m), py = archY(Math.min(m, scen.bx1));
+      if (m === scen.bx0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+    // 拱肋下缘阴影
+    ctx.strokeStyle = 'rgba(120,132,138,.55)';
+    ctx.lineWidth = Math.max(1, 0.1 * ppm);
+    ctx.beginPath();
+    for (let m = scen.bx0; m <= scen.bx1 + 0.01; m += 0.8) {
+      const px = SX(m), py = archY(Math.min(m, scen.bx1)) + 0.42 * ppm;
+      if (m === scen.bx0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+    // 吊杆
+    ctx.strokeStyle = 'rgba(206,222,230,.85)';
+    ctx.lineWidth = Math.max(1, 0.07 * ppm);
+    for (let m = scen.bx0 + 2.4; m < scen.bx1 - 2; m += 3.4) {
+      const px = SX(m), py = archY(m);
+      if (px < -20 || px > W + 20) continue;
+      ctx.beginPath();
+      ctx.moveTo(px, py); ctx.lineTo(px, railY - 0.62 * ppm);
+      ctx.stroke();
+    }
+  } else if (scen.type === 'cable') {
+    // 斜张桥（跨海）：两座桥塔 + 扇形斜索
+    drawRail();
+    const pylons = [scen.river0 + (scen.river1 - scen.river0) * 0.30,
+                    scen.river0 + (scen.river1 - scen.river0) * 0.72];
+    const topY = railY - 11 * ppm;
+    const anchorY = railY + 0.5 * ppm;
+    pylons.forEach(pm => {
+      const px = SX(pm), wTop = 1.25 * ppm, wBot = 3.0 * ppm, baseY = by + gh;
+      const reach = 38 * ppm;      // 斜索自塔顶向两侧各伸 36 m：按索的跨度判可见，塔刚出屏也不截索
+      if (px + reach < -40 || px - reach > W + 40) return;
+      ctx.strokeStyle = 'rgba(184,199,209,.95)';
+      ctx.lineWidth = Math.max(1, 0.06 * ppm);
+      for (let k = 1; k <= 6; k++) {
+        const dm = k * 6.0;
+        for (const sgn of [-1, 1]) {
+          const ax = SX(pm + sgn * dm);
+          ctx.beginPath();
+          ctx.moveTo(px, topY + 0.9 * ppm);
+          ctx.lineTo(ax, anchorY);
+          ctx.stroke();
+        }
+      }
+      const pg = ctx.createLinearGradient(px - wBot / 2, 0, px + wBot / 2, 0);
+      pg.addColorStop(0, '#9aa3a8'); pg.addColorStop(0.42, '#cbd3d8'); pg.addColorStop(1, '#7f888d');
+      ctx.fillStyle = pg;
+      ctx.beginPath();
+      ctx.moveTo(px - wBot / 2, baseY);
+      ctx.lineTo(px - wTop / 2, topY);
+      ctx.lineTo(px + wTop / 2, topY);
+      ctx.lineTo(px + wBot / 2, baseY);
+      ctx.closePath();
+      ctx.fill();
+      // 塔顶帽 + 中部横梁
+      ctx.fillStyle = '#c3ccd1';
+      ctx.fillRect(px - 1.45 * ppm, topY + 0.5 * ppm, 2.9 * ppm, 0.5 * ppm);
+      ctx.fillStyle = 'rgba(150,162,169,.95)';
+      const midY = topY + (baseY - topY) * 0.42;
+      ctx.fillRect(px - wBot * 0.62, midY, wBot * 1.24, 0.34 * ppm);
+    });
+  } else {
+    drawRail();
+  }
+}
+
+/* ---- 道口：路面（道口机本体画在前景层，见 drawCrossingArms） ---- */
+function drawCrossing(c, t) {
+  if (c < camX - 90 || c > camX + W / ppm + 90) return;
+  const x = SX(c);
+  const hw = 3.8 * ppm;                            // 道口沿线路方向的半宽
+  const by = railY + 1.45 * ppm;
+
+  // 平交道面：只在道床上铺一小段沥青，与线路同一平视，不做透视
+  ctx.fillStyle = '#868d91';
+  ctx.fillRect(x - hw, railY - 0.34 * ppm, hw * 2, by - railY + 0.30 * ppm);
+  // 道口两侧白边（垂直于线路的一条线）
+  const lw = Math.max(1.5, 0.12 * ppm);
+  ctx.fillStyle = 'rgba(250,250,246,.78)';
+  ctx.fillRect(x - hw, railY - 0.34 * ppm, lw, by - railY + 0.30 * ppm);
+  ctx.fillRect(x + hw - lw, railY - 0.34 * ppm, lw, by - railY + 0.30 * ppm);
+
+  // 钢轨压回道面
+  ctx.fillStyle = '#4e565c';
+  ctx.fillRect(x - hw, railY - 0.05 * ppm, hw * 2, 0.2 * ppm);
+  ctx.fillStyle = '#c8d0d5';
+  ctx.fillRect(x - hw, railY - 0.05 * ppm, hw * 2, 0.055 * ppm);
+  ctx.fillStyle = '#8d9296';
+  ctx.fillRect(x - hw, railY - 0.34 * ppm, hw * 2, 0.1 * ppm);
+}
+
+/* 道口机（警報機＋遮断桿 同一根柱，画在列车之上：近侧整机挡在列车前面，
+   列车经过时红灯不会被车身吃掉） */
+function drawCrossingArms() {
+  const t = performance.now() / 1000;
+  const blink = Math.floor(t * 1.5) % 2;
+  const visW = W / ppm;
+  for (let i = 0; i < scens.length; i++) {
+    const o = scens[i];
+    for (let k = 0; k < o.crossings.length; k++) {
+      const c = o.crossings[k];
+      if (c < camX - 90 || c > camX + visW + 90) continue;
+      const closed = (c - state.s) > -26 && (c - state.s) < 210;
+      const x = SX(c), hw = 3.8 * ppm;
+      const pxL = x - hw - 0.55 * ppm, pxR = x + hw + 0.55 * ppm;
+      const baseY = railY + 0.62 * ppm, hgt = 3.4 * ppm;
+      crossingPost(pxL, baseY, hgt, 1, closed, blink);
+      crossingPost(pxR, baseY, hgt, 1, closed, blink);
+      crossingArm(pxL, pxR, closed);
+    }
+  }
+}
+
+/* 遮断桿（两侧各一根，平视）：放杆时横在轨面上方约 1 m，抬杆时绕立柱向上立起，
+   长度始终是半边跨度——不画成"瞬间收成 0"，杆不会在还在画面里时凭空消失 */
+function crossingArm(xL, xR, closed) {
+  const armY = railY - 0.95 * ppm;
+  const mid = (xL + xR) / 2;
+  const halfLen = Math.abs(mid - xL);
+  const ang = closed ? 0 : -1.40;                 // 抬杆约 80°：立起后贴着立柱，不横搭在车身上
+  ctx.lineCap = 'butt';
+  for (const px of [xL, xR]) {
+    const dir = px === xL ? 1 : -1;
+    const ex = px + Math.cos(ang) * halfLen * dir;
+    const ey = armY + Math.sin(ang) * halfLen;
+    ctx.strokeStyle = '#1c2226';
+    ctx.lineWidth = Math.max(3, 0.24 * ppm);
+    ctx.beginPath(); ctx.moveTo(px, armY); ctx.lineTo(ex, ey); ctx.stroke();
+    ctx.strokeStyle = '#f2c81f';
+    ctx.lineWidth = Math.max(2.5, 0.19 * ppm);
+    ctx.setLineDash([0.5 * ppm, 0.5 * ppm]);
+    ctx.beginPath(); ctx.moveTo(px, armY); ctx.lineTo(ex, ey); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#2a3136';
+    ctx.beginPath(); ctx.arc(px, armY, 0.17 * ppm, 0, 7); ctx.fill();
+  }
+}
+
+/* 警报机：立柱 + 黑黄 X 警标 + 两个红灯 */
+function crossingPost(px, baseY, hgt, sc, closed, blink) {
+  ctx.fillStyle = '#3b4247';
+  ctx.fillRect(px - 0.09 * ppm * sc, baseY - hgt, 0.18 * ppm * sc, hgt);
+
+  const bx = px, byy = baseY - hgt + 0.62 * ppm * sc, s = 0.98 * ppm * sc;
+  ctx.save();
+  ctx.translate(bx, byy);
+  ctx.lineCap = 'butt';
+  for (const k of [-1, 1]) {
+    ctx.save();
+    ctx.rotate(k * Math.PI / 4);
+    ctx.fillStyle = '#f2c81f';
+    ctx.fillRect(-s / 2, -0.14 * ppm * sc, s, 0.28 * ppm * sc);
+    ctx.fillStyle = '#1e2428';
+    for (let i = 0; i < 4; i++) {
+      ctx.fillRect(-s / 2 + (i * 2 + 0.55) * 0.13 * ppm * sc, -0.14 * ppm * sc, 0.13 * ppm * sc, 0.28 * ppm * sc);
+    }
+    ctx.restore();
+  }
+  ctx.restore();
+
+  const lampY = baseY - hgt + 1.45 * ppm * sc;
+  [-1, 1].forEach((k, i) => {
+    const lx = px + k * 0.44 * ppm * sc;
+    ctx.fillStyle = '#20262a';
+    ctx.beginPath(); ctx.arc(lx, lampY, 0.24 * ppm * sc, 0, 7); ctx.fill();
+    const lit = closed && blink === i;
+    ctx.fillStyle = lit ? '#ff3b30' : 'rgba(120,45,42,.85)';
+    ctx.beginPath(); ctx.arc(lx, lampY, 0.17 * ppm * sc, 0, 7); ctx.fill();
+    if (lit) {
+      const lg = ctx.createRadialGradient(lx, lampY, 1, lx, lampY, 0.9 * ppm);
+      lg.addColorStop(0, 'rgba(255,70,50,.45)');
+      lg.addColorStop(1, 'rgba(255,70,50,0)');
+      ctx.fillStyle = lg;
+      ctx.beginPath(); ctx.arc(lx, lampY, 0.9 * ppm, 0, 7); ctx.fill();
+    }
+  });
+
+}
+
+/* ============================================================
+   227系 2 辆编成（クモハ227 + クハ226）侧视图
+   比例按参考侧视图换算（m，u 从车头端面起算，车长 20）
+   车顶 3.54 / 空调顶 4.02 / 接触线 5.10 / 地板 1.14
+   ============================================================ */
+const DOOR_U = [[2.28, 3.64], [9.40, 10.76], [16.52, 17.88]];  // 每侧 3 处客用扉
+const WINBAY_U = [[4.50, 8.49], [11.62, 15.61]];               // 每段 4 扇侧窗
+const CREW_U = [0.95, 1.36];                                   // 乗務員室扉
+const BAND_F = [1.55, 2.12];                                   // 车头侧粉色板
+const BAND_R = [18.55, 19.88];                                 // 车尾侧粉色板
+const AC_U = [[5.05, 8.05], [12.10, 15.10]];                   // 空调机组
+const BOGIE_U = [3.05, 16.95];                                 // 转向架中心
+const DOOR_TOP = 3.40, DOOR_BOT = 1.14;
+const WIN_TOP = 2.87, WIN_BOT = 1.90;
+const PANTO_U = 15.65;                                         // 集电弓中心
+
+// ===== 车辆贴图：直接使用参考侧视图（JR西日本227系 2 节编成）=====
+const SPR_W = 1359, SPR_H = 167;                 // 精灵图原始像素（1px ≈ 0.0298m）
+const SPR_M = CAR_LEN * 2 + CAR_GAP;             // 图幅覆盖米数（车头端面到车头端面）
+const TRAIN_IMG = document.getElementById('trainSprite');
+let trainImgReady = false;
+if (TRAIN_IMG.complete && TRAIN_IMG.naturalWidth > 0) trainImgReady = true;
+else TRAIN_IMG.addEventListener('load', () => { trainImgReady = true; });
+
+function drawTrain() {
+  const s = state.s;
+  const leadTail = s - CAR_LEN;                   // 前车后端面
+  const tailNose = leadTail - CAR_GAP - CAR_LEN;  // 后车车头端面
+
+  // ---- 车影 ----
+  ctx.save();
+  ctx.globalAlpha = 0.20;
+  ctx.fillStyle = '#10160f';
+  [s - CAR_LEN / 2, tailNose + CAR_LEN / 2].forEach(c => {
+    ctx.beginPath();
+    ctx.ellipse(SX(c), railY + 0.13 * ppm, (CAR_LEN / 2 - 0.7) * ppm, 0.19 * ppm, 0, 0, 7);
+    ctx.fill();
+  });
+  ctx.restore();
+
+  if (trainImgReady) {
+    const dw = SPR_M * ppm, dh = dw * SPR_H / SPR_W;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(TRAIN_IMG, SX(s) - dw, railY - dh, dw, dh);
+  } else {
+    // 兜底：图片未就绪时用矢量绘制
+    const g0 = leadTail - CAR_GAP, g1 = leadTail;
+    const gx = Math.min(SX(g0), SX(g1)), gw = Math.abs(SX(g1) - SX(g0));
+    ctx.fillStyle = '#34383b';
+    ctx.fillRect(gx, SY(3.26), Math.max(1, gw), (3.26 - 1.50) * ppm);
+    drawCar227(tailNose, 1, false);
+    drawCar227(s, -1, true);
+  }
+
+  // ---- 前照灯光晕 ----
+  const hx = SX(s) - 0.18 * ppm, hy = SY(2.26);
+  const hg = ctx.createRadialGradient(hx, hy, 1, hx, hy, 1.55 * ppm);
+  hg.addColorStop(0, 'rgba(255,247,212,.50)');
+  hg.addColorStop(0.32, 'rgba(255,234,176,.18)');
+  hg.addColorStop(1, 'rgba(255,228,152,0)');
+  ctx.fillStyle = hg;
+  ctx.beginPath(); ctx.arc(hx, hy, 1.55 * ppm, 0, 7); ctx.fill();
+}
+
+function drawCar227(cabX, sgn, isLead) {
+  const X = u => SX(cabX) + sgn * u * ppm;
+  const Y = h => SY(h);
+  // 矩形：u0/u1 沿车长，y0/y1 高度
+  const R = (u0, u1, y0, y1, fill, r) => {
+    const a = X(u0), b = X(u1);
+    const x = Math.min(a, b), w = Math.abs(b - a);
+    if (w <= 0.01) return;
+    const y = Y(y1), h = (y1 - y0) * ppm;
+    if (r) { rr(ctx, x, y, w, h, r * ppm); ctx.fillStyle = fill; ctx.fill(); }
+    else { ctx.fillStyle = fill; ctx.fillRect(x, y, w, h); }
+  };
+  const seg = (u0, y0, u1, y1, color, w) => {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = Math.max(1, w * ppm);
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(X(u0), Y(y0)); ctx.lineTo(X(u1), Y(y1)); ctx.stroke();
+    ctx.lineCap = 'butt';
+  };
+
+  // ---- 窗玻璃（门开时车内灯亮，玻璃偏暖偏亮）----
+  const lit = !!state.doorsOpen;
+  const glass = (u0, u1, y0, y1, r) => {
+    const x = Math.min(X(u0), X(u1)), w = Math.abs(X(u1) - X(u0));
+    const y = Y(y1), h = (y1 - y0) * ppm;
+    if (w < 0.6 || h < 0.6) return;
+    const g = ctx.createLinearGradient(0, y, 0, y + h);
+    if (lit) {
+      g.addColorStop(0, '#83827c');
+      g.addColorStop(0.42, '#5c5b57');
+      g.addColorStop(1, '#44433f');
+    } else {
+      g.addColorStop(0, '#5c5e60');
+      g.addColorStop(0.26, '#414345');
+      g.addColorStop(1, '#313335');
+    }
+    rr(ctx, x, y, w, h, Math.max(0, r * ppm));
+    ctx.fillStyle = g; ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,.10)';
+    ctx.fillRect(x + 0.5, y + 0.5, Math.max(1, w - 1), 1);
+  };
+
+  /* ---------------- 车下 ---------------- */
+  R(0.62, 19.88, 0.14, BODY_BOT, '#4d4b4c');                    // 床下裙板
+  R(0.62, 19.88, 0.66, BODY_BOT, 'rgba(255,255,255,.07)');
+  R(0.62, 19.88, 0.14, 0.20, 'rgba(0,0,0,.45)');
+  [[1.15, 2.35], [4.75, 7.15], [7.60, 9.65], [10.25, 12.65], [13.10, 15.65], [17.15, 19.25]]
+    .forEach(([a, b], i) => {
+      R(a, b, 0.34, 0.80, i % 2 ? '#454648' : '#4b4c4e', 0.03);
+      R(a, b, 0.74, 0.80, 'rgba(255,255,255,.08)');
+      R(a, b, 0.34, 0.38, 'rgba(0,0,0,.30)');
+    });
+
+  /* ---------------- 转向架 ---------------- */
+  BOGIE_U.forEach(bc => {
+    R(bc - 1.62, bc + 1.62, 0.76, BODY_BOT, '#3a3b3d', 0.04);   // 枕梁
+    R(bc - 1.34, bc + 1.34, 0.42, 0.76, '#6a6c6e', 0.07);       // 侧架
+    R(bc - 1.34, bc + 1.34, 0.72, 0.76, '#84868a');
+    R(bc - 1.34, bc + 1.34, 0.42, 0.46, '#46484b');
+    R(bc - 0.96, bc - 0.46, 0.76, 0.94, '#3c3d40', 0.03);       // 空気ばね
+    R(bc + 0.46, bc + 0.96, 0.76, 0.94, '#3c3d40', 0.03);
+    R(bc - 0.40, bc + 0.40, 0.48, 0.70, '#4e5052', 0.02);       // ブレーキ装置
+    [-1.05, 1.05].forEach(off => {
+      const cx = X(bc + off), cy = Y(0.43), r = 0.43 * ppm;
+      ctx.fillStyle = '#26272a';
+      ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fill();            // 轮箍
+      ctx.fillStyle = '#5e6062';
+      ctx.beginPath(); ctx.arc(cx, cy, r * 0.84, 0, 7); ctx.fill();     // 轮心
+      R(bc + off - 0.23, bc + off + 0.23, 0.24, 0.54, '#54565a', 0.03); // 轴箱
+      ctx.save();
+      ctx.translate(cx, cy); ctx.rotate(state.wheel);
+      ctx.strokeStyle = 'rgba(42,44,46,.45)';
+      ctx.lineWidth = Math.max(1, 0.045 * ppm);
+      for (let k = 0; k < 3; k++) {
+        const a = k * Math.PI / 3;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * 0.09 * ppm, Math.sin(a) * 0.09 * ppm);
+        ctx.lineTo(Math.cos(a) * 0.34 * ppm, Math.sin(a) * 0.34 * ppm);
+        ctx.stroke();
+      }
+      ctx.restore();
+      ctx.fillStyle = '#4a4c4e';
+      ctx.beginPath(); ctx.arc(cx, cy, Math.max(1, r * 0.22), 0, 7); ctx.fill();
+    });
+  });
+
+  /* ---------------- 车体 ---------------- */
+  const bodyPath = () => {
+    ctx.beginPath();
+    ctx.moveTo(X(0.48), Y(BODY_BOT));
+    ctx.bezierCurveTo(X(0.24), Y(1.02), X(0.08), Y(1.52), X(0.04), Y(2.12));
+    ctx.lineTo(X(0.04), Y(2.70));
+    ctx.bezierCurveTo(X(0.05), Y(3.16), X(0.16), Y(3.40), X(0.44), Y(3.50));
+    ctx.lineTo(X(0.84), Y(BODY_TOP));
+    ctx.lineTo(X(19.82), Y(BODY_TOP));
+    ctx.bezierCurveTo(X(19.96), Y(3.50), X(20.00), Y(3.44), X(20.00), Y(3.32));
+    ctx.lineTo(X(20.00), Y(1.18));
+    ctx.lineTo(X(19.94), Y(BODY_BOT));
+    ctx.closePath();
+  };
+  const bg = ctx.createLinearGradient(0, Y(BODY_TOP), 0, Y(BODY_BOT));
+  bg.addColorStop(0, '#f2f2f0');
+  bg.addColorStop(0.12, '#ececea');
+  bg.addColorStop(0.62, '#e7e7e5');
+  bg.addColorStop(0.90, '#dedfdd');
+  bg.addColorStop(1, '#d2d4d2');
+  bodyPath();
+  ctx.fillStyle = bg; ctx.fill();
+  ctx.strokeStyle = 'rgba(118,122,122,.40)';
+  ctx.lineWidth = Math.max(1, 0.018 * ppm);
+  ctx.stroke();
+
+  ctx.save();
+  bodyPath(); ctx.clip();
+
+  // 车顶檐口
+  R(0.30, 19.99, 3.40, BODY_TOP, 'rgba(120,126,126,.15)');
+  R(0.30, 19.99, 3.47, BODY_TOP, 'rgba(255,255,255,.50)');
+
+  // 粉色端板
+  const pk = ctx.createLinearGradient(0, Y(BODY_TOP), 0, Y(BODY_BOT));
+  pk.addColorStop(0, '#f3bfba');
+  pk.addColorStop(0.34, '#eaa9a5');
+  pk.addColorStop(1, '#dc9793');
+  R(BAND_F[0], BAND_F[1], BODY_BOT, BODY_TOP, pk);
+  R(BAND_R[0], BAND_R[1], BODY_BOT, BODY_TOP, pk);
+  R(BAND_F[0], BAND_F[0] + 0.04, BODY_BOT, BODY_TOP, 'rgba(176,126,124,.30)');
+  R(BAND_R[1] - 0.04, BAND_R[1], BODY_BOT, BODY_TOP, 'rgba(176,126,124,.30)');
+  // 車体の前面（ピンクの端面）
+  R(0.05, 0.40, 1.15, 2.46, pk);
+  // 前面のロゴ帯（オレンジのグラデーション）
+  R(BAND_F[0] + 0.03, BAND_F[1] - 0.03, 2.40, 2.52, 'rgba(238,166,86,.92)');
+  R(BAND_F[0] + 0.03, BAND_F[1] - 0.03, 2.52, 2.60, 'rgba(244,196,132,.92)');
+  // 車端の妻窓（連結側）
+  R(BAND_R[0] + 0.12, BAND_R[1] - 0.12, WIN_BOT - 0.05, WIN_TOP + 0.05, '#e4e5e2', 0.015);
+  glass(BAND_R[0] + 0.16, BAND_R[1] - 0.16, WIN_BOT, WIN_TOP, 0.015);
+
+  // 暖色渐变带（下→上：粉 / 橙 / 奶油）
+  R(BAND_F[1], BAND_R[0], 1.84, 1.87, 'rgba(255,255,255,.55)');
+  R(BAND_F[1], BAND_R[0], 1.72, 1.84, '#f1e3c8');
+  R(BAND_F[1], BAND_R[0], 1.62, 1.72, '#ebc49e');
+  R(BAND_F[1], BAND_R[0], 1.54, 1.62, '#e5b2b7');
+
+  // 车体下部阴影
+  const shg = ctx.createLinearGradient(0, Y(1.34), 0, Y(BODY_BOT));
+  shg.addColorStop(0, 'rgba(88,92,92,0)');
+  shg.addColorStop(1, 'rgba(88,92,92,.20)');
+  ctx.fillStyle = shg;
+  ctx.fillRect(Math.min(X(0), X(20)), Y(1.34), 20 * ppm, (1.34 - BODY_BOT) * ppm);
+
+  // 板缝
+  if (ppm > 12) {
+    for (let u = 3.95; u < 19.3; u += 2.45) {
+      R(u, u + 0.018, BODY_BOT + 0.04, 3.38, 'rgba(138,142,140,.22)');
+    }
+  }
+
+  /* ---------------- 侧窗（每段 4 扇）---------------- */
+  WINBAY_U.forEach(([a, b]) => {
+    const n = 4, gap = 0.15, w = (b - a - gap * (n - 1)) / n;
+    for (let i = 0; i < n; i++) {
+      const u0 = a + i * (w + gap);
+      R(u0 - 0.035, u0 + w + 0.035, WIN_BOT - 0.05, WIN_TOP + 0.05, '#e2e4e1', 0.015);
+      glass(u0, u0 + w, WIN_BOT, WIN_TOP, 0.015);
+    }
+  });
+
+  /* ---------------- 客用扉（本侧非站台侧，始终为关门状态）---------------- */
+  DOOR_U.forEach(([a, b]) => {
+    const mid = (a + b) / 2;
+    R(a - 0.05, b + 0.05, DOOR_BOT - 0.03, DOOR_TOP + 0.04, '#cfd2ce');  // 门框
+    R(a, b, DOOR_BOT, DOOR_TOP, '#f4f4f1');                              // 门叶
+    glass(a + 0.09, mid - 0.06, 2.30, 3.20, 0.015);                      // 门窗
+    glass(mid + 0.06, b - 0.09, 2.30, 3.20, 0.015);
+    R(mid - 0.018, mid + 0.018, DOOR_BOT, DOOR_TOP, 'rgba(118,122,118,.70)'); // 门缝
+    R(a, b, 2.26, 2.32, 'rgba(148,150,146,.30)');                        // 横框
+    R(a + 0.03, b - 0.03, 1.52, 1.60, 'rgba(226,186,132,.85)');          // 门下暖色线
+    R(mid - 0.17, mid - 0.07, 1.70, 1.74, '#8e918c');                    // 把手
+    R(mid + 0.07, mid + 0.17, 1.70, 1.74, '#8e918c');
+    R(a, b, DOOR_BOT, DOOR_BOT + 0.05, 'rgba(90,94,92,.35)');
+  });
+
+  /* ---------------- 乗務員室扉 ---------------- */
+  R(CREW_U[0] - 0.05, CREW_U[1] + 0.05, DOOR_BOT - 0.03, 3.32, '#cfd2ce');
+  R(CREW_U[0], CREW_U[1], DOOR_BOT, 3.30, '#f2f2ef');
+  glass(CREW_U[0] + 0.07, CREW_U[1] - 0.07, 2.24, 3.16, 0.02);
+  R(CREW_U[0], CREW_U[1], 1.54, 1.60, 'rgba(226,186,132,.8)');
+
+  /* ---------------- 前面（车头）---------------- */
+  // 前面ガラス（包角挡风窗）
+  ctx.beginPath();
+  ctx.moveTo(X(0.05), Y(2.40));
+  ctx.bezierCurveTo(X(0.08), Y(2.86), X(0.04), Y(3.14), X(0.15), Y(3.28));
+  ctx.bezierCurveTo(X(0.30), Y(3.42), X(0.54), Y(3.42), X(0.66), Y(3.34));
+  ctx.lineTo(X(0.66), Y(2.46));
+  ctx.closePath();
+  ctx.fillStyle = '#2c3236'; ctx.fill();
+  ctx.strokeStyle = 'rgba(200,216,224,.22)';
+  ctx.lineWidth = Math.max(1, 0.028 * ppm);
+  ctx.beginPath();
+  ctx.moveTo(X(0.14), Y(3.10)); ctx.lineTo(X(0.60), Y(3.00));
+  ctx.stroke();
+  // ワイパー
+  ctx.strokeStyle = 'rgba(70,78,84,.85)';
+  ctx.lineWidth = Math.max(1, 0.04 * ppm);
+  ctx.beginPath();
+  ctx.moveTo(X(0.22), Y(2.58)); ctx.lineTo(X(0.40), Y(2.94));
+  ctx.stroke();
+  // 前面の白い縁
+  ctx.strokeStyle = 'rgba(244,245,242,.60)';
+  ctx.lineWidth = Math.max(1, 0.035 * ppm);
+  ctx.beginPath();
+  ctx.moveTo(X(0.04), Y(2.36)); ctx.lineTo(X(0.66), Y(2.44));
+  ctx.stroke();
+
+  ctx.restore();
+
+  /* ---------------- 车顶设备 ---------------- */
+  R(0.86, 19.86, BODY_TOP - 0.06, BODY_TOP + 0.02, '#dfe1df', 0.02);
+  R(0.86, 19.86, BODY_TOP - 0.01, BODY_TOP + 0.05, 'rgba(255,255,255,.65)');
+  AC_U.forEach(([a, b]) => {
+    const t = 0.26;
+    ctx.beginPath();
+    ctx.moveTo(X(a), Y(3.58));
+    ctx.lineTo(X(a + t), Y(4.02));
+    ctx.lineTo(X(b - t), Y(4.02));
+    ctx.lineTo(X(b), Y(3.58));
+    ctx.closePath();
+    const g = ctx.createLinearGradient(0, Y(4.02), 0, Y(3.56));
+    g.addColorStop(0, '#f3f4f3');
+    g.addColorStop(1, '#cccfcd');
+    ctx.fillStyle = g; ctx.fill();
+    ctx.strokeStyle = 'rgba(118,124,124,.55)';
+    ctx.lineWidth = Math.max(1, 0.02 * ppm); ctx.stroke();
+    R(a + t + 0.06, b - t - 0.06, 3.99, 4.03, 'rgba(158,164,166,.55)');
+    R(a + 0.05, b - 0.05, 3.55, 3.60, 'rgba(70,78,80,.22)');
+  });
+  // 天线 / 保安装置
+  R(8.62, 8.67, 3.55, 4.24, '#7f888c');
+  R(8.46, 8.83, 3.55, 3.60, '#6b7478', 0.01);
+  R(9.90, 9.96, 3.55, 4.10, '#8d9599');
+  R(7.55, 8.05, 3.54, 3.66, '#8e9799', 0.02);
+
+  /* ---------------- 集电弓（前导车）---------------- */
+  if (isLead) {
+    const ub = PANTO_U, H = PANTO_TOP;
+    R(ub - 1.10, ub + 1.10, 3.52, 3.60, '#787e82', 0.02);        // 底座枠
+    R(ub - 0.92, ub - 0.68, 3.58, 3.76, '#cdd2d3', 0.02);        // 绝缘子
+    R(ub + 0.68, ub + 0.92, 3.58, 3.76, '#cdd2d3', 0.02);
+    const ax = ub + 0.86, ay = 3.76;      // 下臂支点
+    const kx = ub - 0.06, ky = 4.56;      // 肘
+    const hx = ub + 0.30, hy = H - 0.12;  // 弓头
+    seg(ax, ay, kx, ky, '#33383d', 0.135);                       // 下臂
+    seg(kx, ky, hx, hy, '#33383d', 0.105);                       // 上臂
+    seg(ub + 0.46, 3.74, kx + 0.16, ky - 0.22, '#6d757a', 0.05);  // 平衡杆
+    seg(ub - 0.30, 3.74, kx + 0.02, ky - 0.06, 'rgba(96,104,110,.85)', 0.045);
+    // 弓头：托架 + 滑板 + 弓角
+    R(hx - 0.30, hx + 0.30, H - 0.24, H - 0.11, '#3a4045', 0.01);
+    R(hx - 0.86, hx + 0.86, H - 0.115, H - 0.035, '#2b3135');
+    R(hx - 0.86, hx + 0.86, H - 0.035, H + 0.005, '#15191b');
+    seg(hx - 0.86, H - 0.09, hx - 1.16, H - 0.30, '#2b3135', 0.06);
+    seg(hx + 0.86, H - 0.09, hx + 1.16, H - 0.30, '#2b3135', 0.06);
+  }
+
+  /* ---------------- 车头下部：排障器 / 前照灯 / 车尾端 ---------------- */
+  // 排障器
+  ctx.beginPath();
+  ctx.moveTo(X(0.10), Y(0.30));
+  ctx.lineTo(X(0.92), Y(0.30));
+  ctx.lineTo(X(0.92), Y(0.92));
+  ctx.lineTo(X(0.10), Y(0.76));
+  ctx.closePath();
+  ctx.fillStyle = '#3d4044'; ctx.fill();
+
+  // 前照灯 / 尾灯
+  const lx = X(0.19), ly = Y(2.28);
+  if (isLead) {
+    const g = ctx.createRadialGradient(lx, ly, 1, lx, ly, 0.60 * ppm);
+    g.addColorStop(0, 'rgba(255,246,214,.40)');
+    g.addColorStop(1, 'rgba(255,246,214,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(lx, ly, 0.48 * ppm, 0, 7); ctx.fill();
+    ctx.fillStyle = '#fffdf2';
+    ctx.beginPath(); ctx.arc(lx, ly, Math.max(1.2, 0.085 * ppm), 0, 7); ctx.fill();
+  } else {
+    const g = ctx.createRadialGradient(lx, ly, 1, lx, ly, 0.48 * ppm);
+    g.addColorStop(0, 'rgba(255,72,52,.50)');
+    g.addColorStop(1, 'rgba(255,72,52,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(lx, ly, 0.48 * ppm, 0, 7); ctx.fill();
+    ctx.fillStyle = '#ff5b40';
+    ctx.beginPath(); ctx.arc(lx, ly, Math.max(1, 0.075 * ppm), 0, 7); ctx.fill();
+  }
+
+  // 车尾端面（贯通路侧）
+  ctx.fillStyle = '#5e6163';
+  ctx.fillRect(Math.min(X(19.88), X(20.0)), Y(3.30),
+    Math.abs(X(20.0) - X(19.88)), (3.30 - 1.10) * ppm);
+}
+
+
+function drawDistancePosts() {
+  const visW = W / ppm;
+  const m0 = Math.floor((camX - 6) / 100) * 100;
+  const m1 = camX + visW + 6;
+  for (let m = m0; m <= m1; m += 100) {
+    if (m < 0) continue;
+    const x = SX(m + 4);
+    if (x < -60 || x > W + 60) continue;
+    const top = SY(1.5);
+    const bot = SY(0.1);
+    ctx.fillStyle = '#8b9295';
+    ctx.fillRect(x - 0.03 * ppm, top, 0.06 * ppm, bot - top);
+    ctx.fillStyle = '#f4f3ea';
+    rr(ctx, x - 0.42 * ppm, top - 0.32 * ppm, 0.84 * ppm, 0.34 * ppm, 0.03 * ppm); ctx.fill();
+    ctx.strokeStyle = '#6a7377'; ctx.lineWidth = Math.max(1, 0.03 * ppm); ctx.stroke();
+    ctx.fillStyle = '#33424a';
+    ctx.font = `700 ${Math.max(6, 0.20 * ppm)}px "Bahnschrift",sans-serif`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(String(m), x, top - 0.15 * ppm);
+  }
+}
+
+function drawSignal() {
+  for (let i = 0; i < sigsAll.length; i++) drawSignalOne(sigsAll[i]);
+}
+
+function drawSignalOne(s) {
+  const x = SX(s.pos);
+  if (x < -80 || x > W + 80) return;
+  const baseY = railY - 0.44 * ppm;                 // 立在线路远侧
+  const headW = 0.76 * ppm, headH = 1.62 * ppm;
+  const headTop = baseY - 4.70 * ppm;
+  const mastW = Math.max(2, 0.12 * ppm);
+
+  // 地面阴影
+  ctx.fillStyle = 'rgba(0,0,0,.20)';
+  ctx.beginPath();
+  ctx.ellipse(x, baseY + 0.05 * ppm, 0.46 * ppm, 0.10 * ppm, 0, 0, 7);
+  ctx.fill();
+
+  // 信号柱
+  const g = ctx.createLinearGradient(x - mastW / 2, 0, x + mastW / 2, 0);
+  g.addColorStop(0, '#6d777c'); g.addColorStop(.45, '#aeb7bb'); g.addColorStop(1, '#4f585d');
+  ctx.fillStyle = g;
+  ctx.fillRect(x - mastW / 2, headTop + headH * 0.55, mastW, baseY - headTop - headH * 0.55);
+
+  // 信号机背板
+  ctx.fillStyle = '#161d23';
+  rr(ctx, x - headW / 2, headTop, headW, headH, 0.09 * ppm);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(190,215,232,.42)';
+  ctx.lineWidth = Math.max(1, 0.022 * ppm);
+  ctx.stroke();
+
+  // 遮光檐
+  ctx.fillStyle = '#0b1014';
+  ctx.fillRect(x - headW / 2 - 0.05 * ppm, headTop - 0.10 * ppm, headW + 0.10 * ppm, 0.10 * ppm);
+
+  // 四灯位：绿 / 黄绿 / 黄 / 红
+  const order = ['G', 'YG', 'Y', 'R'];
+  const col = { G: '#35e08a', YG: '#cdeb34', Y: '#ffc21a', R: '#ff4d4d' };
+  const rad = 0.16 * ppm;
+  const lit = s.passed ? null : s.aspect;
+  for (let i = 0; i < 4; i++) {
+    const a = order[i];
+    const cy = headTop + headH * (0.14 + 0.235 * i);
+    if (a === lit) {
+      const glow = ctx.createRadialGradient(x, cy, rad * 0.2, x, cy, rad * 4.0);
+      glow.addColorStop(0, col[a] + 'e6');
+      glow.addColorStop(0.45, col[a] + '66');
+      glow.addColorStop(1, col[a] + '00');
+      ctx.fillStyle = glow;
+      ctx.beginPath(); ctx.arc(x, cy, rad * 4.0, 0, 7); ctx.fill();
+      ctx.fillStyle = col[a];
+    } else {
+      ctx.fillStyle = 'rgba(52,66,76,.98)';   // 未点灯位：留出可辨的灯罩
+    }
+    ctx.beginPath(); ctx.arc(x, cy, rad, 0, 7); ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,.55)';
+    ctx.lineWidth = 1; ctx.stroke();
+  }
+
+  // 下方小铭牌（信号机编号）
+  const py = baseY - 1.05 * ppm;
+  ctx.fillStyle = '#111820';
+  rr(ctx, x - 0.34 * ppm, py, 0.68 * ppm, 0.34 * ppm, 0.04 * ppm); ctx.fill();
+  ctx.strokeStyle = 'rgba(190,215,232,.30)'; ctx.lineWidth = 1; ctx.stroke();
+  ctx.fillStyle = s.passed ? '#4d6573' : col[lit];
+  ctx.font = `700 ${Math.max(5, 0.17 * ppm)}px "Noto Sans SC","Microsoft YaHei",sans-serif`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(s.kind || '閉塞', x, py + 0.17 * ppm);
+}
+
+function drawForeground() {
+  drawCrossingArms();
+  const par = 1.16;
+  const spacing = 8.5;
+  const i0 = Math.floor((camX * par - 14) / spacing);
+  const i1 = Math.ceil((camX * par + VISIBLE_M + 14) / spacing);
+  for (let i = i0; i <= i1; i++) {
+    if (rnd(i * 5.3) > 0.42) continue;
+    const x = (i * spacing + rnd(i * 2.1) * 5 - camX * par) * ppm;
+    const s = (4.2 + rnd(i * 7.1) * 3.2) * ppm;
+    const y = H + 0.22 * s;
+    ctx.fillStyle = i % 2 ? 'rgba(44, 62, 42, .96)' : 'rgba(33, 49, 33, .96)';
+    ctx.beginPath();
+    ctx.ellipse(x, y, s, s * 0.85, 0, 0, 7);
+    ctx.ellipse(x + s * 0.85, y + s * 0.12, s * 0.78, s * 0.66, 0, 0, 7);
+    ctx.ellipse(x - s * 0.85, y + s * 0.16, s * 0.72, s * 0.60, 0, 0, 7);
+    ctx.fill();
+  }
+}
+
+function drawGuide() {
+  const x = SX(state.S_TOP);
+  if (x < -100 || x > W + 100) return;
+  const top = 34, bot = SY(PH) - 0.1 * ppm;
+  ctx.save();
+  ctx.setLineDash([9, 8]);
+  ctx.lineWidth = 2;
+  const d = Math.abs(state.S_TOP - state.s);
+  ctx.strokeStyle = d < 0.5 ? 'rgba(95,240,168,.95)' : 'rgba(255,210,74,.55)';
+  ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, bot); ctx.stroke();
+  ctx.restore();
+
+  // 顶部三角
+  ctx.fillStyle = d < 0.5 ? 'rgba(95,240,168,.95)' : 'rgba(255,210,74,.85)';
+  ctx.beginPath();
+  ctx.moveTo(x - 7, top - 12); ctx.lineTo(x + 7, top - 12); ctx.lineTo(x, top);
+  ctx.closePath(); ctx.fill();
+
+  // 距离标注
+  if (d < 60) {
+    const txt = (state.s > state.S_TOP ? '+' : '') + (state.s - state.S_TOP).toFixed(2) + ' m';
+    ctx.save();
+    ctx.font = '700 13px "Bahnschrift",monospace';
+    const tw = ctx.measureText(txt).width;
+    ctx.fillStyle = 'rgba(8,14,20,.80)';
+    rr(ctx, x - tw / 2 - 10, 112, tw + 20, 25, 8); ctx.fill();
+    ctx.strokeStyle = d < 0.5 ? 'rgba(95,240,168,.6)' : 'rgba(255,210,74,.38)';
+    ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = d < 0.5 ? '#5ff0a8' : '#ffd24a';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(txt, x, 125);
+    ctx.restore();
+  }
+}
+
+/* ============ HUD 刷新 ============ */
+const gaugeSvg = $('gauge');
+function updateHUD() {
+  const kmh = state.v * KMH;
+  $('spdVal').textContent = kmh.toFixed(0);
+  // 指针
+  if (gaugeSvg._needle) {
+    const f = clamp(kmh / 80, 0, 1);
+    const ang = (gaugeSvg._A0 + (gaugeSvg._A1 - gaugeSvg._A0) * f) * 180 / Math.PI + 90;
+    gaugeSvg._needle.setAttribute('transform', `rotate(${ang} 100 100)`);
+  }
+
+  const d = state.S_TOP - state.s;
+  const dv = $('distVal');
+  dv.textContent = (d < -0.3 ? '-' : '') + (Math.abs(d) > 100 ? Math.abs(d).toFixed(0) : Math.abs(d).toFixed(1));
+  $('distBox').classList.toggle('neg', d < -0.3);
+  const fill = clamp(1 - d / state.startDist, 0, 1) * 100;
+  $('distFill').style.width = fill.toFixed(2) + '%';
+
+  // 进度条上的信号机位置（每架一个标记，通过后隐藏）
+  for (let i = 0; i < legSigs.length; i++) {
+    const g = legSigs[i], el = sigMarkEls[i];
+    if (!el) continue;
+    if (g.pos > state.S_TOP) { el.style.display = 'none'; continue; }   // 停车标以外的那架不上进度条
+    el.style.display = '';
+    if (g.passed) { el.classList.add('off'); continue; }
+    el.classList.remove('off');
+    el.style.left = clamp((g.pos - LEG0) / (state.S_TOP - LEG0), 0, 1) * 100 + '%';
+    el.style.setProperty('--c', SIG_COLOR[g.aspect]);
+  }
+  $('elapsed').textContent = fmtTime(state.t);
+
+  // 运行图：列车位置 + 已过站（跨过的站只标站名不标点）
+  if (rMk) {
+    const legP = clamp((state.s - LEG0) / (state.S_TOP - LEG0), 0, 1);
+    const prog = clamp((state.stationIdx - 1 + legP) / LEGS, 0, 1);
+    rMk.style.left = (8 + 84 * prog).toFixed(2) + '%';
+    if (rFill) rFill.style.width = (84 * prog).toFixed(2) + '%';
+    const to = state.stationIdx - 1 + clamp((state.s - LEG0) / 60, 0, 1);
+    for (let i = 0; i < rNodes.length; i++) {
+      const on = i < to;
+      if (rNodes[i]._on !== on) { rNodes[i]._on = on; rNodes[i].classList.toggle('done', on); }
+    }
+  }
+
+  // 状态文字
+  let mode = '空挡 · 惰行';
+  if (state.power > 0) mode = '加速 P' + state.power;
+  else if (state.brake > 0) mode = state.v > 0.05 ? '制动 B' + state.brake : '制动 B' + state.brake + ' · 停车中';
+  $('spdMode').textContent = mode;
+
+  // 车门灯 / 按键
+  const db = $('doorBar');
+  db.classList.toggle('open', state.doorsOpen);
+  $('doorLamp').classList.toggle('lit', !state.doorsOpen && state.doorLock <= 0);   // 戸閉灯：关门完了才点亮
+  $('doorState').textContent = state.doorsOpen ? '开' : '闭';
+  const dbtn = $('btnDoor');
+  dbtn.textContent = state.doorsOpen ? '关 门' : '开 门';
+  dbtn.classList.toggle('on', state.doorsOpen);
+  dbtn.classList.toggle('dead', !state.doorsOpen && !doorReady(true));
+  if (state.doorsOpen && state.v <= 0.02) $('spdMode').textContent = '车门开启';
+
+  // 纵向手柄
+  const k = notchIndex();
+  $('vhandle').style.top = (k / 12 * 100) + '%';
+  $('vhandle').style.background = state.brake > 0 ? '#ff8a63' : (state.power > 0 ? '#5ff0a8' : '#ffd24a');
+  const nb = $('notchBig');
+  nb.textContent = state.power > 0 ? 'P' + state.power : (state.brake > 0 ? 'B' + state.brake : 'N');
+  nb.style.color = state.power > 0 ? '#5ff0a8' : (state.brake > 0 ? '#ff8a63' : '#ffd24a');
+  $('notchLbl').textContent = state.brake > 0 ? '制动' : (state.power > 0 ? '加速' : '空挡');
+  if (k !== updateHUD._k) {
+    updateHUD._k = k;
+    const ts = $('vticks').children;
+    for (let i = 0; i < ts.length; i++) {
+      if (ts[i].dataset.k === undefined) continue;
+      ts[i].classList.toggle('on', +ts[i].dataset.k === k);
+    }
+  }
+
+  // 信号 / 限速（只表示，不介入操纵）
+  const lamps = $('sigHead').children;
+  const lit = sig.passed ? null : sig.aspect;
+  for (let i = 0; i < lamps.length; i++) lamps[i].classList.toggle('on', lit === lamps[i].dataset.a);
+  const lim = sigLimit();
+  $('sigName').textContent = sig.passed ? '已 通 过' : SIG_NAME[lit];
+  $('sigName').style.color = sig.passed ? '#6f8d9e' : SIG_COLOR[lit];
+  $('sigLim').textContent = (lit === 'R') ? '停 止' : (lit ? lim : '—');
+  $('sigLim').style.fontSize = (lit === 'R') ? '15px' : '';
+  $('sigLimLb').textContent = (lit === 'R') ? '' : '限速';
+  $('sigLimU').style.display = (lit === 'R' || !lit) ? 'none' : '';
+  const over = lit === 'R' ? kmh > 2 : (lit ? kmh > lim + 0.5 : false);
+  $('sigBar').classList.toggle('over', over);
+  const legNo = legSigs.indexOf(sig) + 1;
+  const legTot = legSigs.length;
+  $('sigDist').textContent = sig.passed ? '信号已通过 · 等待下一架'
+    : ((legTot > 1 && legNo >= 1 ? '第' + legNo + '/' + legTot + '架 · ' : '') +
+       (sig.dist >= 0 ? (sig.dist >= 1 ? sig.dist.toFixed(0) + ' m' : '已到机前') : '通过中'));
+
+  // 顶部提示
+  const tip = $('accTip');
+  const atPlat = Math.abs(state.S_TOP - state.s) <= 18;
+  const ahead = !sig.passed && sig.dist > 0;
+  if (state.doorLock > 0) tip.textContent = '关门中 ' + state.doorLock.toFixed(1) + 's · 待发车';
+  else if (!state.departed && state.doorsOpen) tip.textContent = '车门开启 · 关门后发车';
+  else if (!state.departed && !state.doorsOpen) tip.textContent = '车门关闭 · 加速发车';
+  else if (state.v < 0.02 && state.doorUsed) tip.textContent = '已停稳 · 判定中';
+  else if (ahead && sig.dist < 40 && state.v < 0.35)
+    tip.textContent = sig.aspect === 'R' ? '信号待ち · 等待开放'
+      : '信号待ち · ' + SIG_NAME[sig.aspect].replace(' ', '') + ' 已开放';
+  else if (ahead && sig.aspect === 'R') tip.textContent = '前方信号 红 · 须在信号机前停车';
+  else if (ahead && sig.dist < 160)
+    tip.textContent = '前方信号 ' + SIG_NAME[sig.aspect].replace(' ', '') + ' · 限速 ' + sigLimit();
+  else if (state.v < 0.02)
+    tip.textContent = atPlat ? '已停稳 · 按 D 开门' : '未到停车标 · 继续前进';
+  else if (state.pass && d > 90) tip.textContent = '通过 ' + sname(state.stationIdx) + ' · 不停车 · 保持车速';
+  else if (state.pass) tip.textContent = '通过 ' + sname(state.stationIdx) + ' · 不停车';
+  else if (d > 90) tip.textContent = '前往 ' + state.station + ' · 保持车速';
+  else if (d > 45) tip.textContent = '可以开始制动';
+  else if (d > 3) tip.textContent = '对标停车位置 · 减速中';
+  else if (d > -1.5) tip.textContent = '对标停车位置 · 微调';
+  else tip.textContent = '已越过停车标';
+
+  /* 新手教学：100 m 提示制动 / 停稳提示开门 */
+  if (tut.on && tut.phase === 'run' && state.running && !state.finished) {
+    const dd = state.S_TOP - state.s;
+    if (!tut.brakeTip && state.departed && dd <= 100 && dd > 25) {
+      tut.brakeTip = true;
+      tutToast('距 ' + sname(state.stationIdx) + ' 还有 100 m · 开始制动（手柄向上拉，或按 W、↑）', 6.5);
+    }
+    if (!tut.stopTip && state.departed && state.v < 0.02 && Math.abs(dd) <= 18) {
+      tut.stopTip = true;
+      tutToast('已停稳 · 点「开 门」或按 D 打开车门，判定就会出来', 6.5);
+    }
+  }
+}
+
+function fmtTime(t) {
+  const m = Math.floor(t / 60), s = Math.floor(t % 60);
+  return m + ':' + String(s).padStart(2, '0');
+}
+
+/* ============ 渲染主循环 ============ */
+let lastT = 0, accT = 0;
+function render() {
+  const narrow = W < 760, short = H < 520;
+  // 窄屏（手机）少显示一些米数、把轨道抬到画面中上部，给下方 HUD 留整块空间
+  const vm = narrow ? 40 : VISIBLE_M;
+  ppm = Math.min(W / vm, H / (narrow ? 8.6 : 12.4));
+  railY = H * (short ? 0.50 : (narrow ? 0.56 : 0.60));
+  const d = state.S_TOP - state.s;
+  // 到站前轻微前推视角；取「到本站与离本站两段距离里较小的那个」，
+  // 让通过站／接续下一站时画面不跳（出站与进站用同一档）
+  const dn = Math.min(d, state.s - LEG0);
+  const frac = (narrow ? 0.62 : 0.60) + 0.06 * clamp((90 - dn) / 90, 0, 1);
+  camX = state.s - frac * (W / ppm);
+
+  const horizonY = railY - 2.6 * ppm;
+
+  drawSky();
+  drawHills();
+  drawLand(horizonY);
+  drawCity(horizonY);
+  drawTrees(horizonY);
+  drawSeaBand(horizonY);
+  drawCatenary();
+  // 全线每个站只画一次（站台、站名牌、雨棚、停止位置目标都在各自绝对里程上）
+  for (let i = 0; i < STN.length; i++) {
+    const t = STN[i];
+    if (t + PLAT_AHEAD < camX - 30 || t - PLAT_BACK > camX + W / ppm + 30) continue;
+    drawPlatform(t, i);
+  }
+  drawDistancePosts();
+  drawSignal();
+  drawTrack();
+  drawScenery();
+  drawTrain();
+  drawForeground();
+  drawGuide();
+}
+
+function frame(now) {
+  if (!lastT) lastT = now;
+  let dt = (now - lastT) / 1000;
+  lastT = now;
+  dt = Math.min(dt, 0.05);
+
+  try {
+    if (state.running && !state.paused && !state.finished) {
+      accT += dt;
+      const step = 1 / 120;
+      let guard = 0;
+      while (accT >= step && guard < 8) { update(step); accT -= step; guard++; }
+      if (guard >= 8) accT = 0;
+    }
+    render();
+    updateHUD();
+  } catch (e) {
+    if (window.console) console.error(e);
+  }
+  requestAnimationFrame(frame);
+}
+
+/* ============ 流程 ============ */
+/* 开局：整条线一次建好（里程表／信号机链／六段景物），之后换站只推窗口，不重载世界 */
+function newRun(stIdx) {
+  stIdx = Math.max(1, Math.min(ROUTE.length - 1, stIdx));
+  state.s = 0;
+  state.v = 0;
+  state.a = 0; state.aTar = 0;
+  state.power = 0; state.brake = 0;
+  state.t = 0; state.ops = 0; state.stopTimer = 0;
+  state.wheel = 0;
+  state.doorsOpen = true;      // 出发站：车门开着，先关门再发车
+  state.doorUsed = false;
+  state.departed = false;
+  state.dragging = false;
+  state.doorLock = 0;
+  state.running = true; state.paused = false; state.finished = false;
+  state.lastOverrun = false;
+  for (let i = 0; i < sigsAll.length; i++) sigsAll[i].passed = false;
+  enterLeg(stIdx);
+  runsDone++;
+}
+
+/* 顶部站名行：车次徽标 + 站名 + 停车/通过 */
+function staHTML(stIdx) {
+  const s = state.svc, p = !isStopLeg(stIdx);
+  const ord = s.stops.indexOf(stIdx) + 1, n = s.stops.length;
+  return '<i class="svc ' + s.kindCls + '">' + s.id + ' ' + s.kind + '</i>' + state.station
+    + ' <em' + (p ? ' class="pas"' : '') + '>' + (p ? '通過' : '停車 ' + ord + '/' + n) + '</em>';
+}
+
+/* ============ 运行图 ============ */
+let rNodes = [], rMk = null, rFill = null;
+function diagramHTML(svc) {
+  const n = ROUTE.length;
+  let h = '<div class="rgram"><div class="rl"></div><div class="rf"></div>';
+  for (let i = 0; i < n; i++) {
+    const left = 8 + 84 * i / (n - 1);
+    const cls = i === 0 ? ' orig' : (svc.stops.indexOf(i) >= 0 ? '' : ' pass');
+    h += '<div class="rn' + cls + '" style="left:' + left.toFixed(2) + '%">'
+      + '<i></i><em>' + sname(i) + '</em></div>';
+  }
+  return h + '</div>';
+}
+function buildRouteBar() {
+  const box = $('routeBar');
+  if (!box) return;
+  box.innerHTML = diagramHTML(state.svc);
+  const g = box.querySelector('.rgram');
+  rNodes = Array.prototype.slice.call(g.querySelectorAll('.rn'));
+  rFill = g.querySelector('.rf');
+  rMk = document.createElement('div');
+  rMk.className = 'rmk';
+  g.appendChild(rMk);
+  placeDoorBar();
+}
+
+/* 通过站：不停车越过停车点，直接接续下一区间（场景、速度、档位、计时全连续） */
+function passThrough() {
+  enterLeg(state.stationIdx + 1);
+  state.departed = true;
+  state.stopTimer = 0;
+}
+
+/* 站距：一次生成后固定（整条线在 buildWorld 里一次排完） */
+function legDist(i) {
+  if (i === 1) return S_TOP0;
+  if (!legDistCache[i]) legDistCache[i] = Math.round(480 + Math.random() * 220);
+  return legDistCache[i];
+}
+
+function startRun(mode) {
+  audio.init(); audio.resume();
+  if (mode === 'first') {
+    runsDone = 0;
+    state.results = [];
+    legDistCache.length = 0;
+    buildWorld();
+    newRun(1);
+  } else {
+    nextStation();
+    return;
+  }
+  hideAll();
+}
+
+/* 下一站：不重开世界、不重置速度档位；停在原处（越标的先回摆到停车标） */
+function nextStation() {
+  audio.init(); audio.resume();
+  if (state.lastOverrun) {
+    state.s = state.S_TOP;                 // 越标结束：把车摆回停车标
+    state.v = 0; state.a = 0; state.aTar = 0;
+    state.power = 0; state.brake = 0;
+  }
+  // 保留关门环节：到站就是开门状态，先关门再发车
+  state.doorsOpen = true;
+  state.doorUsed = false;
+  state.doorLock = 0;
+  state.departed = false;
+  state.stopTimer = 0;
+  state.t = 0; state.ops = 0;
+  state.finished = false;
+  state.paused = false;
+  state.running = true;
+  enterLeg(state.stationIdx + 1);
+  hideAll();
+}
+
+function finish(overrun) {
+  if (state.finished) return;
+  if (state.pass) return;          // 通过站不做停车判定
+  state.finished = true;
+  state.stopTimer = 0;
+  audio.silence();
+  const err = state.s - state.S_TOP;
+  const ae = Math.abs(err);
+
+  let tier, cls, comment;
+  let pts = Math.round(1000 * Math.max(0, 1 - Math.pow(ae / 2.6, 1.6)));
+  if (ae <= 0.30) { tier = '大 成 功'; cls = ''; comment = '完美对标。车头与停车标几乎重合，教科书级的一停。'; }
+  else if (ae <= 0.70) { tier = '成 功'; cls = ''; comment = '对标准确，乘客可以安稳上下车。'; }
+  else if (ae <= 1.50) { tier = '合 格'; cls = 'warn'; comment = '在容许范围内，但还差一点火候。'; }
+  else if (ae <= 3.00) { tier = '不 合 格'; cls = 'warn'; comment = '停车位置偏离较多，注意最后 10 m 的微调。'; }
+  else { tier = '失 败'; cls = 'bad'; comment = err > 0 ? '冲过停车标太远，列车已越过有效停车范围。' : '停车位置过早，列车停在停车标之前太远。'; }
+  if (overrun) { tier = '越 标'; cls = 'bad'; pts = 0; comment = '列车冲出站台端部，判定为越标。'; }
+
+  $('tierTxt').textContent = tier;
+  $('tierTxt').className = 'tier ' + cls;
+  $('errTxt').textContent = (err >= 0 ? '+' : '') + err.toFixed(2);
+  $('scoreTxt').textContent = pts;
+  $('timeTxt').textContent = fmtTime(state.t);
+  $('opTxt').textContent = state.ops;
+
+  let opJudge = state.ops <= 8 ? '平稳' : (state.ops <= 16 ? '一般' : '操作偏多');
+
+  const kick = $('resultOv').querySelector('.kicker');
+  if (kick) kick.textContent = tut.on ? '教 学 完 成' : '停 車 判 定';
+
+  if (tut.on) {
+    /* 新手教学：结果照常给出，但结语一律是鼓励 */
+    const good = ae <= 1.5 && !overrun;
+    $('cmtTxt').innerHTML = (good
+      ? '第一次上手就能把车稳稳停进站台，这个准头完全可以直接上路了。'
+      : '节奏已经找对了——' + (overrun ? '这次冲过了站台端部，' : (err > 0 ? '这次停得稍靠前一点，' : '这次停得稍靠后一点，'))
+      + '下一趟把最后 10 m 收住就很漂亮。')
+      + '<br>误差 ' + (err >= 0 ? '+' : '') + err.toFixed(2) + ' m，操作 ' + state.ops + ' 次，全程用时 '
+      + fmtTime(state.t) + '。想练得更准，就去跑 1001M 各站停车。';
+  } else {
+    $('cmtTxt').innerHTML = comment + '<br>操作次数 ' + state.ops + ' 次（' + opJudge + '），全程用时 ' + fmtTime(state.t) + '。';
+  }
+
+  // 记录本区间判定
+  state.results[state.stationIdx - 1] = {
+    idx: state.stationIdx, name: state.station, err: err, ae: ae,
+    tier: tier, cls: cls, pts: pts, overrun: !!overrun
+  };
+  state.lastOverrun = !!overrun;
+  if (tut.on) {
+    $('btnNext').textContent = '退 出 教 学';
+    $('btnNext').onclick = () => exitTutorial();
+    $('tutToast').classList.remove('show');
+  } else {
+    const last = state.stationIdx >= ROUTE.length - 1;
+    $('btnNext').textContent = last ? '查 看 总 结' : '下 一 站';
+    $('btnNext').onclick = last ? () => showSummary() : () => startRun('next');
+  }
+  if ($('btnRetry')) $('btnRetry').style.display = 'none';
+
+  $('resultOv').classList.add('show');
+  audio.chime(ae <= 0.7);
+}
+
+/* ============ 六站总结 ============ */
+function showSummary() {
+  const box = $('sumList');
+  const n = state.svc.stops.length;
+  const byIdx = {};
+  for (let k = 0; k < state.results.length; k++) {
+    const r0 = state.results[k];
+    if (r0) byIdx[r0.idx] = r0;
+  }
+  let total = 0, html = '';
+  for (let i = 1; i <= LEGS; i++) {
+    const r = byIdx[i];
+    if (!r) {
+      if (!isStopLeg(i)) {
+        html += '<div class="sumrow pass"><span class="sn">' + i + '. ' + sname(i) + '</span>'
+          + '<span class="se">通過</span><span class="st">—</span><span class="sp">—</span></div>';
+      }
+      continue;
+    }
+    total += r.pts;
+    html += '<div class="sumrow"><span class="sn">' + r.idx + '. ' + r.name + '</span>'
+      + '<span class="se">' + (r.err >= 0 ? '+' : '') + r.err.toFixed(2) + ' m</span>'
+      + '<span class="st ' + r.cls + '">' + r.tier.replace(/ /g, '') + '</span>'
+      + '<span class="sp num">' + r.pts + '</span></div>';
+  }
+  box.innerHTML = html;
+  $('sumTotal').textContent = total;
+  $('sumKick').textContent = state.svc.id + ' ' + state.svc.kind + ' · '
+    + (n === 1 ? '终 点 判 定' : n + ' 站 运 转 结 果');
+  const avg = n ? total / n : 0;
+  let rank;
+  if (n === 1) {
+    rank = avg >= 900 ? '全程只此一次停车，压进 0.3 m，教科书级。'
+      : avg >= 760 ? '唯一的一次停车对标准确，乘客可以安稳上下车。'
+        : avg >= 620 ? '停到位了，末段微调还可以再准一些。'
+          : '偏差偏多，先把最后 10 m 的减速与微调练稳。';
+  } else {
+    rank = avg >= 900 ? n + ' 站全部压进 0.3 m，运转士级别。'
+      : avg >= 760 ? '整体干净利落，只有一两处偏差。'
+        : avg >= 620 ? '基本到位，末段微调还可以再准一些。'
+          : '偏差偏多，先把最后 10 m 的减速与微调练稳。';
+  }
+  $('sumCmt').textContent = rank;
+  hideAll();
+  $('sumOv').classList.add('show');
+}
+
+function hideAll() {
+  $('startOv').classList.remove('show');
+  $('taskOv').classList.remove('show');
+  $('resultOv').classList.remove('show');
+  $('sumOv').classList.remove('show');
+  $('pauseOv').classList.remove('show');
+}
+
+/* ============ 车次选择 ============ */
+function openTasks() {
+  audio.init(); audio.resume();
+  showTasks();
+  hideAll();
+  $('taskOv').classList.add('show');
+}
+function showTasks() {
+  const box = $('taskList');
+  box.innerHTML = '<button class="task tut" id="taskTut">'
+    + '<div class="taskh"><b>新手教学</b><span class="ty t">教 学</span>'
+    + '<span class="tp">桜坂 → 青葉台 · 一区间</span></div>'
+    + '<div class="tutd">从零上手：显示框・户闭灯・信号・时速表・主控制器逐项讲一遍，再带着你跑完第一站。</div>'
+    + '<div class="rgram"><div class="rl"></div>'
+    + '<div class="rn" style="left:8%"><i></i><em>桜坂</em></div>'
+    + '<div class="rn" style="left:92%"><i></i><em>青葉台</em></div></div>'
+    + '</button>'
+    + SERVICES.map(function (s, i) {
+      return '<button class="task" data-i="' + i + '">'
+        + '<div class="taskh"><b>' + s.id + '</b>'
+        + '<span class="ty ' + s.kindCls + '">' + s.kind + '</span>'
+        + '<span class="tp">' + s.note + '</span></div>'
+        + diagramHTML(s) + '</button>';
+    }).join('');
+  $('taskTut').onclick = function () { openTutorial(); };
+  Array.prototype.forEach.call(box.querySelectorAll('.task[data-i]'), function (el) {
+    el.onclick = function () { pickService(+el.dataset.i); };
+  });
+}
+function pickService(i) {
+  tut.on = false; tut.phase = 'idle';
+  state.svc = SERVICES[i];
+  startRun('first');
+}
+
+/* ============ 新手教学 ============ */
+/* 路线只跑 桜坂 → 青葉台（第一站到第二站）：先把 HUD 逐项讲一遍（背景与其余面板虚化，
+   只留被讲的那块 + 一个定位讲解框），讲完引导玩家关门发车，100 m 处提示制动，
+   停稳开门出判定（无论结果如何都给鼓励），最后退出回到车次选择。 */
+const TUT_SVC = { id: '新手', kind: '教学', kindCls: 't', stops: [1, 2], note: '桜坂 → 青葉台 · 一区间' };
+const TUT_STEPS = [
+  { sel: '.topbar', t: '最上方的显示框', b: '显示距离下一站的距离与信息，信号灯位置以及你位于整条线路的位置。' },
+  { sel: '#doorBar', t: '户闭灯', b: '车门的状态，亮灯车门关闭，灭灯车门开启，启动前，要先点击关门键或D键关闭车门；到站停车后，要先点击开门键或D键开启车门。' },
+  { sel: '#sigBar', t: '信号显示', b: '显示前方的信号以及限速，信号灯会根据时间而改变，你需要时刻留意信号状态控制车辆运行。' },
+  { sel: '.speedo', t: '时速表', b: '显示速度。' },
+  { sel: '.throttle', t: '主控制器', b: '控制电车的前进与刹车，向上滑动或按W、↑键制动，向下滑动S、↓键加速。' },
+  {
+    sel: '', t: '讲解完毕 · 准备发车',
+    b: '现在先点「关 门」（或按 D）关上车门，再把主控制器向下拉到 P1–P5 启动列车。<br>'
+      + '距离青葉台 100 m 时会提示你开始制动，把车头停在橙色停止位置目标上。',
+    ok: '开 始 操 作'
+  }
+];
+const tut = { on: false, phase: 'idle', i: 0, brakeTip: false, stopTip: false };
+
+function clearTutFocus() {
+  const els = document.querySelectorAll('.tut-focus');
+  for (let i = 0; i < els.length; i++) els[i].classList.remove('tut-focus');
+}
+
+function tutToast(txt, secs) {
+  const el = $('tutToast');
+  if (!el) return;
+  el.innerHTML = txt;
+  el.classList.add('show');
+  clearTimeout(tutToast._t);
+  tutToast._t = setTimeout(function () { el.classList.remove('show'); }, (secs || 4.2) * 1000);
+}
+
+function openTutorial() {
+  audio.init(); audio.resume();
+  state.svc = TUT_SVC;
+  tut.on = true; tut.phase = 'card'; tut.i = 0;
+  tut.brakeTip = false; tut.stopTip = false;
+  startRun('first');                      // 建线 + 落到第一区间（桜坂）
+  state.paused = true;                    // 讲解期间冻结，列车不动
+  document.body.classList.add('tut');
+  showTutStep();
+}
+
+function showTutStep() {
+  const st = TUT_STEPS[tut.i];
+  $('tutNo').textContent = st.ok ? '✓' : (tut.i + 1) + '/' + (TUT_STEPS.length - 1);
+  $('tutT').textContent = st.t;
+  $('tutB').innerHTML = st.b;
+  $('tutOk').textContent = st.ok || '确 定';
+  clearTutFocus();
+  const el = st.sel ? document.querySelector(st.sel) : null;
+  if (el) el.classList.add('tut-focus');
+  $('tutOv').classList.add('show');
+  placeTutCard(el);
+  state.paused = true;
+}
+
+/* 讲解框：被讲的面板在上半屏就放底部，在下半屏就放顶部，尽量不压住它 */
+function placeTutCard(el) {
+  const card = $('tutCard');
+  card.style.top = ''; card.style.bottom = ''; card.style.marginTop = '';
+  if (!el) { card.style.top = '50%'; card.style.marginTop = '-96px'; return; }
+  const r = el.getBoundingClientRect();
+  if (r.top + r.height / 2 < window.innerHeight * 0.5) card.style.bottom = '18px';
+  else card.style.top = '14px';
+}
+
+function tutNext() {
+  if (tut.i < TUT_STEPS.length - 1) { tut.i++; showTutStep(); return; }
+  endTutCards();
+}
+
+function endTutCards() {
+  clearTutFocus();
+  $('tutOv').classList.remove('show');
+  document.body.classList.remove('tut');
+  tut.phase = 'run';
+  state.paused = false;
+  tutToast('① 点「关 门」或按 D 关上车门　② 手柄向下拉到 P1–P5 发车', 6);
+}
+
+/* 教学中途退出 / 教学跑完退出：都回到车次选择 */
+function exitTutorial() {
+  tut.on = false; tut.phase = 'idle'; tut.i = 0;
+  clearTutFocus();
+  $('tutOv').classList.remove('show');
+  $('tutToast').classList.remove('show');
+  document.body.classList.remove('tut');
+  state.running = false; state.paused = false; state.finished = false;
+  state.results = [];
+  state.svc = SERVICES[0];
+  openTasks();
+}
+
+/* 暂停界面「退出」：回到 2D 电车首页 */
+function exitToStart() {
+  tut.on = false; tut.phase = 'idle';
+  clearTutFocus();
+  $('tutOv').classList.remove('show');
+  $('tutToast').classList.remove('show');
+  document.body.classList.remove('tut');
+  state.results = [];
+  state.svc = SERVICES[0];
+  startRun('first');                      // 画面回到 桜坂 静止状态
+  state.running = false;
+  state.paused = false;
+  state.v = 0;
+  hideAll();
+  $('startOv').classList.add('show');
+}
+
+/* ============ 输入 ============ */
+function onKey(e) {
+  const k = e.code;
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(k)) e.preventDefault();
+  if (e.repeat) return;
+
+  // 讲解中：只响应「确定」（回车 / 空格 / D 都能往下走）
+  if (tut.phase === 'card') {
+    if (k === 'Enter' || k === 'Space' || k === 'KeyD' || k === 'NumpadEnter') tutNext();
+    return;
+  }
+
+  if (k === 'KeyP') { togglePause(); return; }
+  if (k === 'KeyD') { toggleDoors(); return; }
+  if (k === 'KeyH') { audio.horn(); return; }
+  if (k === 'KeyR') {                                // 整趟重开（不再重试单站）
+    if (tut.on) { tut.brakeTip = false; tut.stopTip = false; state.paused = false; }
+    startRun('first'); return;
+  }
+  if (k === 'Enter' && !state.running) { openTasks(); return; }
+  if (!$('startOv').classList.contains('show') && !$('taskOv').classList.contains('show')
+    && !$('resultOv').classList.contains('show') && !$('sumOv').classList.contains('show')
+    && !state.running && k === 'Space') { openTasks(); return; }
+
+  if (!state.running || state.finished || state.paused) return;
+
+  if (k === 'ArrowUp' || k === 'KeyW') notchUp();
+  else if (k === 'ArrowDown' || k === 'KeyS') notchDown();
+  else if (k === 'Space') setNeutral();
+}
+
+function togglePause() {
+  if (!state.running || state.finished) return;
+  if (tut.on && tut.phase === 'card') return;     // 讲解中不许暂停
+  state.paused = !state.paused;
+  $('pauseOv').classList.toggle('show', state.paused);
+  if (state.paused) audio.silence();
+}
+
+/* ============ 初始化 ============ */
+function boot() {
+  resize();
+  buildGauge();
+  buildThrottle();
+  resize();          // 档位渲染后再定位车门条
+  window.addEventListener('resize', resize);
+  window.addEventListener('keydown', onKey);
+
+  $('btnStart').onclick = () => openTasks();
+  $('btnTaskBack').onclick = () => { hideAll(); $('startOv').classList.add('show'); };
+  $('btnTaskSel').onclick = () => openTasks();
+  $('btnNext').onclick = () => startRun('next');
+  $('btnRestart').onclick = () => startRun('first');
+  $('btnResume').onclick = () => togglePause();
+  $('btnPauseExit').onclick = () => exitToStart();
+  $('tutOk').onclick = () => tutNext();
+  $('btnPause').onclick = () => togglePause();
+  $('btnDoor').onclick = () => toggleDoors();
+  $('btnSound').onclick = () => {
+    audio.init(); audio.resume();
+    audio.on = !audio.on;
+    $('btnSound').style.color = audio.on ? '#cfe2ee' : '#5d7787';
+    if (!audio.on) audio.silence();
+  };
+  window.addEventListener('pointerdown', () => { audio.init(); audio.resume(); }, { once: true });
+
+  // 初始静置画面
+  state.results = [];
+  runsDone = 0;              // 开局第一趟：出站信号直接绿灯
+  legDistCache.length = 0;
+  buildWorld();
+  newRun(1);
+  runsDone = 0;
+  state.running = false;
+  state.v = 0;
+  requestAnimationFrame(frame);
+}
+
+boot();
+})();
+</script>
+</body>
+</html>
